@@ -82,21 +82,7 @@ badging=$("$aapt" dump badging "$apk")
 grep -q "^package: name='frb.axeron.manager'" <<< "$badging"
 grep -q "^launchable-activity:" <<< "$badging"
 grep -q "^native-code: .*'arm64-v8a'" <<< "$badging"
-python3 - "$apk" <<'PY'
-import sys
-import zipfile
-
-with zipfile.ZipFile(sys.argv[1]) as apk:
-    libraries = set(apk.namelist())
-    excluded = {
-        "libXYImageRestore.so", "libart_helper.so", "libhwui_ext.so", "libzn_loader.so",
-    }
-    prefix = "lib/arm64-v8a/"
-    if libraries.intersection(prefix + name for name in excluded):
-        sys.exit("APK contains known malformed native libraries")
-    if prefix + "libcodm_assist.so" not in libraries:
-        sys.exit("APK is missing the COD Mobile thermal library")
-PY
+python3 tools/verify_apk_native.py "$apk"
 
 mkdir -p "$output"
 install -m 644 "$apk" "$output/AxManager-$variant.apk"
