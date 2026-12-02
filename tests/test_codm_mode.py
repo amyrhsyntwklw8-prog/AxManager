@@ -357,6 +357,34 @@ exit 1
         self.assertEqual(self.run_mode('restore').returncode, 0)
         self.assertFalse(session.exists())
 
+    def test_watch_retains_performance_across_a_short_process_gap(self):
+        self.assertEqual(self.run_mode('enable').returncode, 0)
+        session = self.root / 'codm_performance_state/0' / (PACKAGE + '.session')
+        session.write_text('12-34\n')
+        (self.root / 'running').touch()
+        self.env['MOCK_SLEEP_COUNT'] = str(self.root / 'sleep-count')
+        self.env['MOCK_OBSERVED_MODES'] = str(self.root / 'observed-modes')
+        self.write_command('sleep', '''#!/bin/sh
+count=0
+if [ -f "$MOCK_SLEEP_COUNT" ]; then count=$(cat "$MOCK_SLEEP_COUNT"); fi
+count=$((count + 1))
+echo "$count" > "$MOCK_SLEEP_COUNT"
+cat "$MOCK_MODE" >> "$MOCK_OBSERVED_MODES"
+echo >> "$MOCK_OBSERVED_MODES"
+case "$count" in
+  1|4) rm -f "$MOCK_STARTED" ;;
+  3) touch "$MOCK_STARTED" ;;
+esac
+''')
+        result = subprocess.run(['/bin/sh', str(self.plugin / 'system/bin/codm-mode'),
+                                 'watch', PACKAGE, '0', '12-34'], env=self.env,
+                                text=True, capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual((self.root / 'observed-modes').read_text().splitlines(),
+                         ['performance'] * 6)
+        self.assertEqual(self.mode.read_text(), 'standard')
+        self.assertFalse(session.exists())
+
     def test_stale_watcher_cannot_restore_a_new_session(self):
         self.assertEqual(self.run_mode('enable').returncode, 0)
         session = self.root / 'codm_performance_state/0' / (PACKAGE + '.session')
