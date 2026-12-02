@@ -2,6 +2,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -211,7 +212,7 @@ exit 1
         )
         values = [pattern(i) for i in range(50) for pattern in patterns]
         self.assertEqual(len(set(values)), 500)
-        for action in ('enable', 'config', 'restore', 'launch'):
+        for action in ('enable', 'config', 'restore', 'launch', 'session'):
             for value in values:
                 result = self.run_mode(action, value)
                 self.assertNotEqual(result.returncode, 0, (action, value))
@@ -264,6 +265,117 @@ exit 1
         self.assertEqual(commands[0], f'performance {PACKAGE} user=0')
         self.assertEqual(commands[1], 'launch start --user 0 -a android.intent.action.MAIN '
                          f'-c android.intent.category.LAUNCHER -p {PACKAGE}')
+
+    def test_session_launch_failure_restores_and_clears_session(self):
+        self.env['MOCK_AM_FAIL'] = '1'
+        result = self.run_mode('session')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.mode.read_text(), 'standard')
+        self.assertFalse((self.root / 'codm_performance_state/0' / (PACKAGE + '.mode')).exists())
+        self.assertFalse((self.root / 'codm_performance_state/0' / (PACKAGE + '.session')).exists())
+
+    def test_session_launch_starts_detached_monitor_and_restores(self):
+        self.env['MOCK_AM_STARTED'] = '1'
+        self.write_command('sleep', '#!/bin/sh\nrm -f "$MOCK_STARTED"\n')
+        result = self.run_mode('session')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('monitoring requested', result.stdout)
+        session = self.root / 'codm_performance_state/0' / (PACKAGE + '.session')
+        deadline = time.monotonic() + 5
+        while (session.exists() or self.mode.read_text() != 'standard') and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(self.mode.read_text(), 'standard')
+        self.assertFalse(session.exists())
+        self.assertFalse((self.root / 'codm_performance_state/0' / (PACKAGE + '.mode')).exists())
+
+    def test_session_does_not_change_an_existing_performance_mode(self):
+        self.mode.write_text('performance')
+        result = self.run_mode('session')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('no automatic restoration was scheduled', result.stdout)
+        self.assertFalse((self.root / 'codm_performance_state/0' / (PACKAGE + '.session')).exists())
+        self.assertNotIn('performance ', self.commands.read_text())
+
+    def test_watch_restores_after_process_was_seen_and_then_ended(self):
+        self.assertEqual(self.run_mode('enable').returncode, 0)
+        session = self.root / 'codm_performance_state/0' / (PACKAGE + '.session')
+        session.write_text('12-34\n')
+        (self.root / 'running').touch()
+        self.write_command('sleep', '#!/bin/sh\nrm -f "$MOCK_STARTED"\n')
+        result = subprocess.run(['/bin/sh', str(self.plugin / 'system/bin/codm-mode'),
+                                 'watch', PACKAGE, '0', '12-34'], env=self.env,
+                                text=True, capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('Previous mode restored.', result.stdout)
+        self.assertEqual(self.mode.read_text(), 'standard')
+        self.assertFalse(session.exists())
+        self.assertFalse((self.root / 'codm_performance_state/0' / (PACKAGE + '.mode')).exists())
+
+    def test_watch_never_observing_process_keeps_recovery_data(self):
+        self.assertEqual(self.run_mode('enable').returncode, 0)
+        session = self.root / 'codm_performance_state/0' / (PACKAGE + '.session')
+        session.write_text('12-34\n')
+        self.write_command('sleep', '#!/bin/sh\nexit 0\n')
+        result = subprocess.run(['/bin/sh', str(self.plugin / 'system/bin/codm-mode'),
+                                 'watch', PACKAGE, '0', '12-34'], env=self.env,
+                                text=True, capture_output=True, timeout=5)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.mode.read_text(), 'performance')
+        self.assertTrue(session.exists())
+        self.assertTrue((self.root / 'codm_performance_state/0' / (PACKAGE + '.mode')).exists())
+        self.assertEqual(self.run_mode('restore').returncode, 0)
+        self.assertFalse(session.exists())
+
+    def test_stale_watcher_cannot_restore_a_new_session(self):
+        self.assertEqual(self.run_mode('enable').returncode, 0)
+        session = self.root / 'codm_performance_state/0' / (PACKAGE + '.session')
+        session.write_text('12-34\n')
+        self.assertEqual(self.run_mode('restore').returncode, 0)
+        self.assertEqual(self.run_mode('enable').returncode, 0)
+        session.write_text('56-78\n')
+        result = subprocess.run(['/bin/sh', str(self.plugin / 'system/bin/codm-mode'),
+                                 'restore', PACKAGE, '0', '12-34'], env=self.env,
+                                text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.mode.read_text(), 'performance')
+        self.assertEqual(session.read_text(), '56-78\n')
+
+    def test_pending_session_blocks_another_enable_until_manual_restore(self):
+        self.assertEqual(self.run_mode('enable').returncode, 0)
+        session = self.root / 'codm_performance_state/0' / (PACKAGE + '.session')
+        session.write_text('12-34\n')
+        result = self.run_mode('enable')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('previous session is pending', result.stdout)
+        self.assertEqual(self.run_mode('restore').returncode, 0)
+        self.assertFalse(session.exists())
+        self.assertEqual(self.run_mode('enable').returncode, 0)
+
+    def test_watch_does_not_override_a_change_made_elsewhere(self):
+        self.assertEqual(self.run_mode('enable').returncode, 0)
+        session = self.root / 'codm_performance_state/0' / (PACKAGE + '.session')
+        session.write_text('12-34\n')
+        self.mode.write_text('battery')
+        (self.root / 'running').touch()
+        self.write_command('sleep', '#!/bin/sh\nrm -f "$MOCK_STARTED"\n')
+        result = subprocess.run(['/bin/sh', str(self.plugin / 'system/bin/codm-mode'),
+                                 'watch', PACKAGE, '0', '12-34'], env=self.env,
+                                text=True, capture_output=True, timeout=5)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.mode.read_text(), 'battery')
+        self.assertTrue(session.exists())
+
+    def test_restore_with_session_token_waits_for_running_game(self):
+        self.assertEqual(self.run_mode('enable').returncode, 0)
+        session = self.root / 'codm_performance_state/0' / (PACKAGE + '.session')
+        session.write_text('12-34\n')
+        (self.root / 'running').touch()
+        result = subprocess.run(['/bin/sh', str(self.plugin / 'system/bin/codm-mode'),
+                                 'restore', PACKAGE, '0', '12-34'], env=self.env,
+                                text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.mode.read_text(), 'performance')
+        self.assertTrue(session.exists())
 
     def test_launch_rejects_unsupported_mode_and_running_game(self):
         self.env['MOCK_AVAILABLE'] = 'standard,battery'

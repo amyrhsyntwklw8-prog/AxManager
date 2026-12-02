@@ -87,6 +87,9 @@ fi
 
 valid_package "$package" || { echo 'Select a supported Call of Duty Mobile package.'; exit 1; }
 pm path --user "$user_id" "$package" >/dev/null 2>&1 || { echo 'Package not installed for the current user.'; exit 1; }
+session_file="$STATE_DIR/$user_id/$package.session"
+session_token=${4:-}
+case "$session_token" in *[!0-9-]*) echo 'Invalid session token.'; exit 1 ;; esac
 case "$operation" in
     status)
         report_identity
@@ -108,11 +111,16 @@ case "$operation" in
         check_user || exit 1
         printf '%s\n' "$output"
         ;;
-    launch)
+    launch|session)
         # Do not force-stop a running game or claim that an existing session was prepared.
         command -v pidof >/dev/null 2>&1 || { echo 'Cannot check whether the game is running.'; exit 1; }
         if pidof "$package" >/dev/null 2>&1; then echo 'Close the game before using this launch action.'; exit 1; fi
-        enable_output=$(sh "$0" enable "$package" "$user_id") || {
+        launch_token=
+        if [ "$operation" = session ]; then
+            launch_token="$$-$(date +%s)"
+            case "$launch_token" in *[!0-9-]*) echo 'Cannot create a session token.'; exit 1 ;; esac
+        fi
+        enable_output=$(sh "$0" enable "$package" "$user_id" "$launch_token") || {
             printf '%s\n' "$enable_output"
             echo 'Game mode was not confirmed; game was not launched.'
             exit 1
@@ -136,7 +144,7 @@ case "$operation" in
                 echo 'Game is running; saved mode retained for manual restoration.'
                 return 1
             fi
-            sh "$0" restore "$package" "$user_id" || {
+            sh "$0" restore "$package" "$user_id" "$launch_token" || {
                 echo 'Automatic restoration failed; saved mode retained for manual restoration.'
                 return 1
             }
@@ -156,6 +164,43 @@ case "$operation" in
             exit 1 ;;
         esac
         echo 'Launch requested after confirming performance mode.'
+        if [ "$operation" = session ] && [ "$changed_by_launch" = 1 ]; then
+            # The plugin service allows detached plugin-tagged jobs; never hold the WebUI pipe.
+            sh "$0" watch "$package" "$user_id" "$launch_token" </dev/null >/dev/null 2>&1 &
+            echo 'Automatic restoration monitoring requested; use manual restore if it stops.'
+        elif [ "$operation" = session ]; then
+            echo 'The mode was already active; no automatic restoration was scheduled.'
+        fi
+        ;;
+    watch)
+        [ -n "$session_token" ] || { echo 'Missing session token.'; exit 1; }
+        command -v pidof >/dev/null 2>&1 || exit 1
+        seen=0
+        absent=0
+        ticks=0
+        # Wait up to 60 seconds for startup and monitor for at most 3 hours.
+        while [ "$ticks" -lt 2160 ]; do
+            check_user || exit 1
+            [ -f "$session_file" ] && [ "$(cat "$session_file")" = "$session_token" ] || exit 0
+            if pidof "$package" >/dev/null 2>&1; then
+                seen=1
+                absent=0
+            elif [ "$seen" = 1 ]; then
+                absent=$((absent + 1))
+                if [ "$absent" -ge 3 ]; then
+                    # The restore command rechecks both token and process while holding its lock.
+                    sh "$0" restore "$package" "$user_id" "$session_token"
+                    exit $?
+                fi
+            elif [ "$ticks" -ge 12 ]; then
+                echo 'Game process was not observed; use manual restore.'
+                exit 1
+            fi
+            ticks=$((ticks + 1))
+            sleep 5
+        done
+        echo 'Monitoring ended; use manual restore.'
+        exit 1
         ;;
     enable|restore)
         mkdir -p "$STATE_DIR/$user_id" || { echo 'Cannot create state directory.'; exit 1; }
@@ -163,8 +208,22 @@ case "$operation" in
         mkdir "$lock" 2>/dev/null || { echo 'Another operation is in progress.'; exit 1; }
         trap 'rmdir "$lock" 2>/dev/null' EXIT HUP INT TERM
         backup="$STATE_DIR/$user_id/$package.mode"
+        if [ "$operation" = restore ]; then
+            if [ -n "$session_token" ]; then
+                [ -f "$session_file" ] && [ "$(cat "$session_file")" = "$session_token" ] || {
+                    echo 'Session changed; no action taken.'; exit 1;
+                }
+                command -v pidof >/dev/null 2>&1 || { echo 'Cannot check the game process.'; exit 1; }
+                if pidof "$package" >/dev/null 2>&1; then
+                    echo 'Game is running; saved mode retained.'; exit 1
+                fi
+            elif [ -f "$session_file" ]; then
+                rm "$session_file" || { echo 'Cannot cancel session monitoring.'; exit 1; }
+            fi
+        fi
         read_modes "$package" || exit 1
         if [ "$operation" = enable ]; then
+            [ ! -f "$session_file" ] || { echo 'A previous session is pending; restore it first.'; exit 1; }
             case ",$available," in *,performance,*) ;; *) echo 'Performance mode is not available for this game.'; exit 1 ;; esac
             if [ "$current" = performance ]; then echo 'Performance mode is already active.'; exit 0; fi
             if [ -f "$backup" ]; then echo 'A previous mode is saved; restore it before applying again.'; exit 1; fi
@@ -173,6 +232,11 @@ case "$operation" in
             if ! cmd game mode --user "$user_id" performance "$package"; then echo 'Failed to set performance mode; the saved mode is retained.'; exit 1; fi
             read_modes "$package" || { echo 'Mode could not be verified; the saved mode is retained.'; exit 1; }
             [ "$current" = performance ] || { echo 'Performance mode was not confirmed; the saved mode is retained.'; exit 1; }
+            if [ -n "$session_token" ]; then
+                (umask 077; printf '%s\n' "$session_token" > "$session_file") || {
+                    echo 'Cannot save session; saved mode retained for manual restoration.'; exit 1;
+                }
+            fi
             echo 'Performance mode confirmed. Previous mode saved for restoration.'
         else
             [ -f "$backup" ] || { echo 'No previous mode was saved by this plugin.'; exit 1; }
@@ -180,6 +244,7 @@ case "$operation" in
             case "$previous" in standard|battery|custom) ;; *) echo 'Saved mode is invalid; no change made.'; exit 1 ;; esac
             if [ "$current" = "$previous" ]; then
                 rm "$backup" || { echo 'Previous mode is active but saved state could not be removed.'; exit 1; }
+                [ ! -f "$session_file" ] || rm "$session_file" || { echo 'Cannot clear session.'; exit 1; }
                 echo 'Previous mode is already active.'
                 exit 0
             fi
@@ -189,8 +254,9 @@ case "$operation" in
             read_modes "$package" || { echo 'Restoration could not be verified; the saved mode is retained.'; exit 1; }
             [ "$current" = "$previous" ] || { echo 'Restored mode was not confirmed; the saved mode is retained.'; exit 1; }
             rm "$backup" || { echo 'Mode restored but saved state could not be removed.'; exit 1; }
+            [ ! -f "$session_file" ] || rm "$session_file" || { echo 'Cannot clear session.'; exit 1; }
             echo 'Previous mode restored.'
         fi
         ;;
-    *) echo 'Usage: codm-mode status|config|enable|restore|launch [package]'; exit 1 ;;
+    *) echo 'Usage: codm-mode status|config|enable|restore|launch|session [package]'; exit 1 ;;
 esac

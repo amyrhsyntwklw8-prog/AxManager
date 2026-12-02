@@ -7,7 +7,7 @@ const html = fs.readFileSync(path.join(__dirname, '../plugins/codm_performance/w
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
 function createPage() {
-  const buttons = ['status', 'enable', 'restore', 'launch', 'config'].map(action => ({
+  const buttons = ['status', 'enable', 'restore', 'launch', 'config', 'session'].map(action => ({
     dataset: { action }, disabled: false,
     addEventListener(type, handler) { this.click = handler; },
   }));
@@ -64,4 +64,11 @@ test('configuration button queries the selected package', () => {
   page.select.value = 'com.garena.game.codm';
   page.buttons[4].click();
   assert.equal(page.calls[0].command, 'codm-mode config com.garena.game.codm');
+});
+
+test('session button requests automatic restoration for the chosen package', () => {
+  const page = createPage();
+  page.select.value = 'com.garena.game.codm';
+  page.buttons[5].click();
+  assert.equal(page.calls[0].command, 'codm-mode session com.garena.game.codm');
 });
