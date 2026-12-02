@@ -119,6 +119,47 @@ exit 1
         self.assertEqual(self.mode.read_text(), 'standard')
         self.assertFalse(self.commands.exists())
 
+    def test_global_status_fails_when_installed_game_cannot_be_queried(self):
+        self.env['MOCK_LIST_FAIL'] = '1'
+        result = self.run_mode('status', '')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('query failed', result.stdout)
+        self.assertEqual(self.mode.read_text(), 'standard')
+
+    def test_restore_reports_failure_when_already_restored_state_cannot_be_removed(self):
+        self.assertEqual(self.run_mode('enable').returncode, 0)
+        saved = self.root / 'codm_performance_state/0' / (PACKAGE + '.mode')
+        self.mode.write_text('standard')
+        self.write_command('rm', '#!/bin/sh\nexit 1\n')
+        result = self.run_mode('restore')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertTrue(saved.exists())
+        self.assertIn('could not be removed', result.stdout)
+
+    def test_500_invalid_package_variants_do_not_change_mode(self):
+        marker = self.root / 'injected'
+        patterns = (
+            lambda i: f'{PACKAGE}.{i}',
+            lambda i: f'{PACKAGE} {i}',
+            lambda i: f'{PACKAGE};touch {marker}{i}',
+            lambda i: f'{PACKAGE}$(touch {marker}{i})',
+            lambda i: f'{PACKAGE}\n{i}',
+            lambda i: f'{PACKAGE}\t{i}',
+            lambda i: f'{PACKAGE}#{i}',
+            lambda i: f'{PACKAGE}/../{i}',
+            lambda i: f'{PACKAGE}%00{i}',
+            lambda i: f'{PACKAGE}|{i}',
+        )
+        values = [pattern(i) for i in range(50) for pattern in patterns]
+        self.assertEqual(len(set(values)), 500)
+        for action in ('enable', 'config', 'restore', 'launch'):
+            for value in values:
+                result = self.run_mode(action, value)
+                self.assertNotEqual(result.returncode, 0, (action, value))
+        self.assertEqual(self.mode.read_text(), 'standard')
+        self.assertFalse(self.commands.exists())
+        self.assertEqual(list(self.root.glob('injected*')), [])
+
     def test_saved_mode_is_separate_per_android_user(self):
         self.assertEqual(self.run_mode('enable').returncode, 0)
         self.env['MOCK_USER'] = '10'

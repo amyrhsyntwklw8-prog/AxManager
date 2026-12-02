@@ -28,14 +28,19 @@ if [ "$operation" = status ] && [ -z "$package" ]; then
     echo "Device: $(getprop ro.product.manufacturer) $(getprop ro.product.model)"
     echo "Android: $(getprop ro.build.version.release)"
     found=0
+    failed=0
     for p in com.activision.callofduty.shooter com.garena.game.codm com.tencent.tmgp.kr.codm com.vng.codmvn; do
         if pm path --user "$user_id" "$p" >/dev/null 2>&1; then
             found=1
-            if read_modes "$p"; then printf '%s: current=%s available=%s\n' "$p" "$current" "$available"; fi
+            if read_modes "$p"; then
+                printf '%s: current=%s available=%s\n' "$p" "$current" "$available"
+            else
+                failed=1
+            fi
         fi
     done
     [ "$found" -eq 1 ] || echo 'No supported Call of Duty Mobile package found for the current user.'
-    exit 0
+    exit "$failed"
 fi
 
 valid_package "$package" || { echo 'Select a supported Call of Duty Mobile package.'; exit 1; }
@@ -83,7 +88,11 @@ case "$operation" in
             [ -f "$backup" ] || { echo 'No previous mode was saved by this plugin.'; exit 1; }
             previous=$(cat "$backup")
             case "$previous" in standard|battery|custom) ;; *) echo 'Saved mode is invalid; no change made.'; exit 1 ;; esac
-            if [ "$current" = "$previous" ]; then rm "$backup"; echo 'Previous mode is already active.'; exit 0; fi
+            if [ "$current" = "$previous" ]; then
+                rm "$backup" || { echo 'Previous mode is active but saved state could not be removed.'; exit 1; }
+                echo 'Previous mode is already active.'
+                exit 0
+            fi
             [ "$current" = performance ] || { echo 'Game mode changed elsewhere; no change made.'; exit 1; }
             if ! cmd game mode "$previous" "$package"; then echo 'Failed to restore mode; the saved mode is retained.'; exit 1; fi
             read_modes "$package" || { echo 'Restoration could not be verified; the saved mode is retained.'; exit 1; }
