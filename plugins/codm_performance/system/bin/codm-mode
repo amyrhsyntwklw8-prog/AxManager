@@ -14,9 +14,29 @@ valid_package() {
 
 user_id=$(cmd activity get-current-user 2>/dev/null) || { echo 'Cannot determine the current Android user.'; exit 1; }
 case "$user_id" in ''|*[!0-9]*) echo 'Cannot determine the current Android user.'; exit 1 ;; esac
+expected_user=${3:-$user_id}
+case "$expected_user" in ''|*[!0-9]*) echo 'Invalid Android user.'; exit 1 ;; esac
+[ "$expected_user" = "$user_id" ] || { echo 'Android user changed; no action taken.'; exit 1; }
+
+check_user() {
+    active_user=$(cmd activity get-current-user 2>/dev/null) || { echo 'Cannot determine the current Android user.'; return 1; }
+    [ "$active_user" = "$user_id" ] || { echo 'Android user changed; saved state is retained.'; return 1; }
+}
+
+report_identity() {
+    uid=$(id -u 2>/dev/null) || uid=unknown
+    case "$uid" in
+        0) echo 'Execution UID: 0 (root)' ;;
+        2000) echo 'Execution UID: 2000 (Android shell; not root)' ;;
+        *[!0-9]*|'') echo 'Execution UID: unknown' ;;
+        *) printf 'Execution UID: %s (not root or Android shell)\n' "$uid" ;;
+    esac
+}
 
 read_modes() {
+    check_user || return 1
     output=$(cmd game list-modes "$1" 2>&1) || { printf '%s\n' "$output"; return 1; }
+    check_user || return 1
     current=$(printf '%s\n' "$output" | sed -n 's/.*current mode: \([^,]*\), available game modes: \[.*\].*/\1/p')
     available=$(printf '%s\n' "$output" | sed -n 's/.*available game modes: \[\([^]]*\)\].*/\1/p' | tr -d ' ')
     case "$current" in standard|performance|battery|custom) ;; *) echo "Game mode information unavailable: $output"; return 1 ;; esac
@@ -25,6 +45,7 @@ read_modes() {
 operation=${1:-status}
 package=${2:-}
 if [ "$operation" = status ] && [ -z "$package" ]; then
+    report_identity
     echo "Device: $(getprop ro.product.manufacturer) $(getprop ro.product.model)"
     echo "Android: $(getprop ro.build.version.release)"
     found=0
@@ -46,22 +67,24 @@ fi
 valid_package "$package" || { echo 'Select a supported Call of Duty Mobile package.'; exit 1; }
 pm path --user "$user_id" "$package" >/dev/null 2>&1 || { echo 'Package not installed for the current user.'; exit 1; }
 case "$operation" in
-    status) read_modes "$package" || exit 1; printf 'Current: %s\nAvailable: %s\n' "$current" "$available" ;;
+    status) report_identity; read_modes "$package" || exit 1; printf 'Current: %s\nAvailable: %s\n' "$current" "$available" ;;
     config)
         read_modes "$package" || exit 1
         printf 'Current: %s\nAvailable: %s\n' "$current" "$available"
+        check_user || exit 1
         output=$(cmd game list-configs "$package" 2>&1) || {
             printf '%s\n' "$output"
             echo 'Game intervention configuration could not be read.'
             exit 1
         }
+        check_user || exit 1
         printf '%s\n' "$output"
         ;;
     launch)
         # Do not force-stop a running game or claim that an existing session was prepared.
         command -v pidof >/dev/null 2>&1 || { echo 'Cannot check whether the game is running.'; exit 1; }
         if pidof "$package" >/dev/null 2>&1; then echo 'Close the game before using this launch action.'; exit 1; fi
-        enable_output=$(sh "$0" enable "$package") || {
+        enable_output=$(sh "$0" enable "$package" "$user_id") || {
             printf '%s\n' "$enable_output"
             echo 'Game mode was not confirmed; game was not launched.'
             exit 1
@@ -85,12 +108,14 @@ case "$operation" in
                 echo 'Game is running; saved mode retained for manual restoration.'
                 return 1
             fi
-            sh "$0" restore "$package" || {
+            sh "$0" restore "$package" "$user_id" || {
                 echo 'Automatic restoration failed; saved mode retained for manual restoration.'
                 return 1
             }
         }
+        check_user || exit 1
         if pidof "$package" >/dev/null 2>&1; then echo 'Game started elsewhere; this launch was cancelled.'; exit 1; fi
+        check_user || exit 1
         result=$(am start --user "$user_id" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$package" 2>&1) || {
             printf '%s\n' "$result"
             rollback_failed_launch || :
@@ -116,7 +141,8 @@ case "$operation" in
             if [ "$current" = performance ]; then echo 'Performance mode is already active.'; exit 0; fi
             if [ -f "$backup" ]; then echo 'A previous mode is saved; restore it before applying again.'; exit 1; fi
             (umask 077; printf '%s\n' "$current" > "$backup") || { echo 'Cannot save previous game mode.'; exit 1; }
-            if ! cmd game mode performance "$package"; then echo 'Failed to set performance mode; the saved mode is retained.'; exit 1; fi
+            check_user || exit 1
+            if ! cmd game mode --user "$user_id" performance "$package"; then echo 'Failed to set performance mode; the saved mode is retained.'; exit 1; fi
             read_modes "$package" || { echo 'Mode could not be verified; the saved mode is retained.'; exit 1; }
             [ "$current" = performance ] || { echo 'Performance mode was not confirmed; the saved mode is retained.'; exit 1; }
             echo 'Performance mode confirmed. Previous mode saved for restoration.'
@@ -130,7 +156,8 @@ case "$operation" in
                 exit 0
             fi
             [ "$current" = performance ] || { echo 'Game mode changed elsewhere; no change made.'; exit 1; }
-            if ! cmd game mode "$previous" "$package"; then echo 'Failed to restore mode; the saved mode is retained.'; exit 1; fi
+            check_user || exit 1
+            if ! cmd game mode --user "$user_id" "$previous" "$package"; then echo 'Failed to restore mode; the saved mode is retained.'; exit 1; fi
             read_modes "$package" || { echo 'Restoration could not be verified; the saved mode is retained.'; exit 1; }
             [ "$current" = "$previous" ] || { echo 'Restored mode was not confirmed; the saved mode is retained.'; exit 1; }
             rm "$backup" || { echo 'Mode restored but saved state could not be removed.'; exit 1; }

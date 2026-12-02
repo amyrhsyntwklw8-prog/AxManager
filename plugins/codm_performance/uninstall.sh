@@ -7,7 +7,7 @@ state_dir="${AXERONDIR:-$DIR}/codm_performance_state/$user_id"
 failed=0
 for package in com.activision.callofduty.shooter com.garena.game.codm com.tencent.tmgp.kr.codm com.vng.codmvn; do
     if [ -f "$state_dir/$package.mode" ]; then
-        sh "$DIR/system/bin/codm-mode" restore "$package" || failed=1
+        sh "$DIR/system/bin/codm-mode" restore "$package" "$user_id" || failed=1
     fi
 done
 exit "$failed"

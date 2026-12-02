@@ -23,10 +23,16 @@ class GameModeTest(unittest.TestCase):
         self.mode.write_text('standard')
         self.commands = self.root / 'commands'
         self.write_command('pm', '''#!/bin/sh
+[ "${MOCK_SWITCH_ON_PM:-0}" != 1 ] || echo 10 > "$MOCK_USERFILE"
 [ "$1" = path ] && [ "$2" = --user ] && [ "$4" = com.activision.callofduty.shooter ]
 ''')
         self.write_command('getprop', '''#!/bin/sh
 case "$1" in ro.product.manufacturer) echo Samsung ;; ro.product.model) echo TestDevice ;; ro.build.version.release) echo 16 ;; esac
+''')
+        self.write_command('id', '''#!/bin/sh
+[ "$1" = -u ] || exit 1
+[ "${MOCK_UID_FAIL:-0}" != 1 ] || exit 1
+echo "${MOCK_UID:-2000}"
 ''')
         self.write_command('pidof', '''#!/bin/sh
 [ "${MOCK_RUNNING:-0}" = 1 ] || [ -f "$MOCK_STARTED" ] || { [ "${MOCK_RUNNING_AFTER:-0}" = 1 ] && [ "$(cat "$MOCK_MODE")" = performance ]; }
@@ -47,6 +53,7 @@ fi
 if [ "$1 $2" = 'game list-modes' ]; then
   [ "${MOCK_LIST_FAIL:-0}" != 1 ] || { echo 'query failed'; exit 1; }
   printf '%s current mode: %s, available game modes: [%s]\\n' "$3" "$(cat "$MOCK_MODE")" "$MOCK_AVAILABLE"
+  [ "${MOCK_SWITCH_ON_QUERY:-0}" != 1 ] || echo 10 > "$MOCK_USERFILE"
   exit 0
 fi
 if [ "$1 $2" = 'game list-configs' ]; then
@@ -55,10 +62,12 @@ if [ "$1 $2" = 'game list-configs' ]; then
   exit 0
 fi
 if [ "$1 $2" = 'game mode' ]; then
-  echo "$3 $4" >> "$MOCK_COMMANDS"
+  [ "$3" = --user ] || { echo 'missing user'; exit 1; }
+  echo "$5 $6 user=$4" >> "$MOCK_COMMANDS"
   [ "${MOCK_SET_FAIL:-0}" != 1 ] || { echo 'set failed'; exit 1; }
-  [ "${MOCK_RESTORE_FAIL:-0}" != 1 ] || [ "$3" = performance ] || { echo 'restore failed'; exit 1; }
-  printf '%s' "$3" > "$MOCK_MODE"
+  [ "${MOCK_RESTORE_FAIL:-0}" != 1 ] || [ "$5" = performance ] || { echo 'restore failed'; exit 1; }
+  printf '%s' "$5" > "$MOCK_MODE"
+  [ "${MOCK_SWITCH_ON_SET:-0}" != 1 ] || echo 10 > "$MOCK_USERFILE"
   exit 0
 fi
 exit 1
@@ -120,6 +129,16 @@ exit 1
         self.assertEqual(self.mode.read_text(), 'standard')
         self.assertFalse(self.commands.exists())
 
+    def test_status_reports_actual_execution_identity(self):
+        for uid, label in [('0', 'root'), ('2000', 'Android shell; not root'), ('10342', 'not root or Android shell')]:
+            with self.subTest(uid=uid):
+                self.env['MOCK_UID'] = uid
+                result = self.run_mode('status')
+                self.assertEqual(result.returncode, 0)
+                self.assertIn(f'Execution UID: {uid} ({label})', result.stdout)
+        self.env['MOCK_UID_FAIL'] = '1'
+        self.assertIn('Execution UID: unknown', self.run_mode('status').stdout)
+
     def test_config_reports_query_error_without_changing_mode(self):
         self.env['MOCK_CONFIG_FAIL'] = '1'
         result = self.run_mode('config')
@@ -175,6 +194,31 @@ exit 1
         self.assertNotEqual(self.run_mode('restore').returncode, 0)
         self.assertEqual(self.mode.read_text(), 'performance')
 
+    def test_user_switch_during_mode_query_does_not_save_or_change_mode(self):
+        self.env['MOCK_SWITCH_ON_QUERY'] = '1'
+        result = self.run_mode('enable')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Android user changed', result.stdout)
+        self.assertEqual(self.mode.read_text(), 'standard')
+        self.assertFalse(self.commands.exists())
+        self.assertFalse((self.root / 'codm_performance_state/0' / (PACKAGE + '.mode')).exists())
+
+    def test_user_switch_during_launch_does_not_modify_another_user(self):
+        self.env['MOCK_SWITCH_ON_PM'] = '1'
+        result = self.run_mode('launch')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Android user changed', result.stdout)
+        self.assertEqual(self.mode.read_text(), 'standard')
+        self.assertFalse(self.commands.exists())
+
+    def test_user_switch_during_set_keeps_original_user_backup(self):
+        self.env['MOCK_SWITCH_ON_SET'] = '1'
+        result = self.run_mode('enable')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Android user changed', result.stdout)
+        self.assertEqual(self.commands.read_text().strip(), f'performance {PACKAGE} user=0')
+        self.assertTrue((self.root / 'codm_performance_state/0' / (PACKAGE + '.mode')).exists())
+
     def test_uninstall_restores_current_user(self):
         self.assertEqual(self.run_mode('enable').returncode, 0)
         result = subprocess.run(['/bin/sh', str(self.plugin / 'uninstall.sh')],
@@ -186,7 +230,7 @@ exit 1
         result = self.run_mode('launch')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         commands = self.commands.read_text().splitlines()
-        self.assertEqual(commands[0], f'performance {PACKAGE}')
+        self.assertEqual(commands[0], f'performance {PACKAGE} user=0')
         self.assertEqual(commands[1], 'launch start --user 0 -a android.intent.action.MAIN '
                          f'-c android.intent.category.LAUNCHER -p {PACKAGE}')
 
