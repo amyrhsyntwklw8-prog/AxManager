@@ -5,6 +5,10 @@
 <title>حالت بازی COD Mobile</title>
 <style>
 body{background:#111827;color:#f9fafb;font:16px sans-serif;line-height:1.7;margin:0;padding:20px}main{max-width:620px;margin:auto}h1{font-size:1.4rem}select,button{font:inherit;padding:10px;border-radius:8px;border:1px solid #718096}select{width:100%;background:#fff;color:#111}button{margin:8px 0 0 4px;background:#facc15;color:#111;cursor:pointer}button:disabled{opacity:.5}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#1f2937;padding:12px;border-radius:8px;direction:ltr;text-align:left}
+#compare-fps fieldset{margin:12px 0;min-width:0;border:1px solid #718096;border-radius:8px}
+#compare-fps label{display:block;margin-block:4px}
+#compare-fps input,#compare-report{box-sizing:border-box;font:inherit;padding:6px;width:100%}
+#compare-report{min-height:10em;resize:vertical}
 </style>
 </head><body><main>
 <h1>حالت عملکرد Call of Duty: Mobile</h1>
@@ -25,6 +29,34 @@ body{background:#111827;color:#f9fafb;font:16px sans-serif;line-height:1.7;margi
 <p>دکمهٔ وضعیت شناسهٔ اجرای افزونه را نشان می‌دهد: ۰ یعنی روت و ۲۰۰۰ یعنی دسترسی شل اندروید.</p>
 <p>برای بررسی نسخهٔ بازی، دکمهٔ «وضعیت» را بزنید و نتیجه و تصویر تنظیمات گرافیک کالاف را ارسال کنید.</p>
 <pre id="result" aria-live="polite">آماده</pre>
+<section aria-labelledby="compare-title">
+<h2 id="compare-title">مقایسهٔ پایداری فریم</h2>
+<p>در همان حالت بازی، دو بار با گرافیک فعلی و دو بار با گرافیک یک پله پایین‌تر بازی کنید. سقف فریم، مدت آزمون، نقشه و شرایط گوشی را تا جای ممکن یکسان نگه دارید. کمترین FPS دیده‌شده در هر آزمون را از شمارندهٔ فریم وارد کنید.</p>
+<form id="compare-fps" novalidate>
+<label for="compare-mode">حالت بازی</label>
+<select id="compare-mode" name="mode"><option value="mp">مولتی‌پلیر</option><option value="br">بتل رویال</option></select>
+<fieldset>
+<legend>کیفیت فعلی</legend>
+<label for="current-first">کمترین FPS آزمون اول</label>
+<input id="current-first" name="currentFirst" type="text" inputmode="numeric" maxlength="3" required>
+<label for="current-second">کمترین FPS آزمون دوم</label>
+<input id="current-second" name="currentSecond" type="text" inputmode="numeric" maxlength="3" required>
+</fieldset>
+<fieldset>
+<legend>کیفیت یک پله پایین‌تر</legend>
+<label for="lower-first">کمترین FPS آزمون اول</label>
+<input id="lower-first" name="lowerFirst" type="text" inputmode="numeric" maxlength="3" required>
+<label for="lower-second">کمترین FPS آزمون دوم</label>
+<input id="lower-second" name="lowerSecond" type="text" inputmode="numeric" maxlength="3" required>
+</fieldset>
+<button type="submit">مقایسهٔ چهار آزمون</button>
+<p id="compare-result" role="status"></p>
+<div id="compare-report-box" hidden>
+<label for="compare-report">گزارش برای کپی در دستیار آفلاین AxManager</label>
+<textarea id="compare-report" readonly></textarea>
+</div>
+</form>
+</section>
 <script>
 const allowed = new Set(['com.activision.callofduty.shooter','com.garena.game.codm','com.tencent.tmgp.kr.codm','com.vng.codmvn']);
 let nextCallback = 0;
@@ -32,7 +64,7 @@ function run(action) {
   const pkg = document.getElementById('package').value, result = document.getElementById('result');
   if (action !== 'display' && (!allowed.has(pkg) || !['status','enable','restore','launch','config','session','diagnose'].includes(action))) return;
   if (!window.ksu || !ksu.exec) { result.textContent = 'این صفحه باید در AxManager باز شود.'; return; }
-  const buttons = document.querySelectorAll('button');
+  const buttons = document.querySelectorAll('button[data-action]');
   buttons.forEach(button => button.disabled = true);
   result.textContent = 'در حال بررسی...';
   const callback = 'codm_callback_' + (++nextCallback);
@@ -43,4 +75,6 @@ function run(action) {
   catch (err) { finish(String(err)); }
 }
 document.querySelectorAll('button[data-action]').forEach(button => button.addEventListener('click', () => run(button.dataset.action)));
-</script></main></body></html>
+</script>
+<script src="compare-fps.js"></script>
+</main></body></html>
