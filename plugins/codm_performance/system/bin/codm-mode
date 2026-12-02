@@ -61,11 +61,47 @@ case "$operation" in
         # Do not force-stop a running game or claim that an existing session was prepared.
         command -v pidof >/dev/null 2>&1 || { echo 'Cannot check whether the game is running.'; exit 1; }
         if pidof "$package" >/dev/null 2>&1; then echo 'Close the game before using this launch action.'; exit 1; fi
-        sh "$0" enable "$package" || { echo 'Game mode was not confirmed; game was not launched.'; exit 1; }
+        enable_output=$(sh "$0" enable "$package") || {
+            printf '%s\n' "$enable_output"
+            echo 'Game mode was not confirmed; game was not launched.'
+            exit 1
+        }
+        printf '%s\n' "$enable_output"
+        changed_by_launch=0
+        case "$enable_output" in
+            *'Performance mode confirmed. Previous mode saved for restoration.'*) changed_by_launch=1 ;;
+        esac
+        rollback_failed_launch() {
+            [ "$changed_by_launch" = 1 ] || return 0
+            current_user=$(cmd activity get-current-user 2>/dev/null) || {
+                echo 'Cannot check the current user; saved mode retained for manual restoration.'
+                return 1
+            }
+            [ "$current_user" = "$user_id" ] || {
+                echo 'Android user changed; saved mode retained for manual restoration.'
+                return 1
+            }
+            if pidof "$package" >/dev/null 2>&1; then
+                echo 'Game is running; saved mode retained for manual restoration.'
+                return 1
+            fi
+            sh "$0" restore "$package" || {
+                echo 'Automatic restoration failed; saved mode retained for manual restoration.'
+                return 1
+            }
+        }
         if pidof "$package" >/dev/null 2>&1; then echo 'Game started elsewhere; this launch was cancelled.'; exit 1; fi
-        result=$(am start --user "$user_id" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$package" 2>&1) || { printf '%s\n' "$result"; exit 1; }
+        result=$(am start --user "$user_id" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$package" 2>&1) || {
+            printf '%s\n' "$result"
+            rollback_failed_launch || :
+            exit 1
+        }
         printf '%s\n' "$result"
-        case "$result" in *Error:*|*Exception*) echo 'Android did not launch the game.'; exit 1 ;; esac
+        case "$result" in *Error:*|*Exception*)
+            echo 'Android did not launch the game.'
+            rollback_failed_launch || :
+            exit 1 ;;
+        esac
         echo 'Launch requested after confirming performance mode.'
         ;;
     enable|restore)

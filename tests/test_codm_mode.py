@@ -29,15 +29,21 @@ class GameModeTest(unittest.TestCase):
 case "$1" in ro.product.manufacturer) echo Samsung ;; ro.product.model) echo TestDevice ;; ro.build.version.release) echo 16 ;; esac
 ''')
         self.write_command('pidof', '''#!/bin/sh
-[ "${MOCK_RUNNING:-0}" = 1 ] || { [ "${MOCK_RUNNING_AFTER:-0}" = 1 ] && [ "$(cat "$MOCK_MODE")" = performance ]; }
+[ "${MOCK_RUNNING:-0}" = 1 ] || [ -f "$MOCK_STARTED" ] || { [ "${MOCK_RUNNING_AFTER:-0}" = 1 ] && [ "$(cat "$MOCK_MODE")" = performance ]; }
 ''')
         self.write_command('am', '''#!/bin/sh
 echo "launch $*" >> "$MOCK_COMMANDS"
+[ "${MOCK_AM_STARTED:-0}" != 1 ] || touch "$MOCK_STARTED"
+[ "${MOCK_AM_SWITCH_USER:-0}" != 1 ] || echo 10 > "$MOCK_USERFILE"
+[ "${MOCK_AM_EXIT_FAIL:-0}" != 1 ] || { echo 'Activity command failed'; exit 1; }
 [ "${MOCK_AM_FAIL:-0}" != 1 ] || { echo 'Error: activity not started'; exit 0; }
 echo 'Starting: Intent'
 ''')
         self.write_command('cmd', '''#!/bin/sh
-if [ "$1 $2" = 'activity get-current-user' ]; then echo "${MOCK_USER:-0}"; exit 0; fi
+if [ "$1 $2" = 'activity get-current-user' ]; then
+  if [ -f "$MOCK_USERFILE" ]; then cat "$MOCK_USERFILE"; else echo "${MOCK_USER:-0}"; fi
+  exit 0
+fi
 if [ "$1 $2" = 'game list-modes' ]; then
   [ "${MOCK_LIST_FAIL:-0}" != 1 ] || { echo 'query failed'; exit 1; }
   printf '%s current mode: %s, available game modes: [%s]\\n' "$3" "$(cat "$MOCK_MODE")" "$MOCK_AVAILABLE"
@@ -51,6 +57,7 @@ fi
 if [ "$1 $2" = 'game mode' ]; then
   echo "$3 $4" >> "$MOCK_COMMANDS"
   [ "${MOCK_SET_FAIL:-0}" != 1 ] || { echo 'set failed'; exit 1; }
+  [ "${MOCK_RESTORE_FAIL:-0}" != 1 ] || [ "$3" = performance ] || { echo 'restore failed'; exit 1; }
   printf '%s' "$3" > "$MOCK_MODE"
   exit 0
 fi
@@ -58,6 +65,8 @@ exit 1
 ''')
         self.env = dict(os.environ, PATH=f'{self.bin}:/usr/bin:/bin', MOCK_MODE=str(self.mode),
                         AXERONDIR=str(self.root),
+                        MOCK_STARTED=str(self.root / 'running'),
+                        MOCK_USERFILE=str(self.root / 'current_user'),
                         MOCK_COMMANDS=str(self.commands), MOCK_AVAILABLE='standard,performance,battery,custom')
 
     def write_command(self, name, body):
@@ -193,12 +202,50 @@ exit 1
     def test_launch_reports_activity_failure_and_race(self):
         self.env['MOCK_AM_FAIL'] = '1'
         self.assertNotEqual(self.run_mode('launch').returncode, 0)
-        self.assertEqual(self.mode.read_text(), 'performance')
-        self.assertEqual(self.run_mode('restore').returncode, 0)
+        self.assertEqual(self.mode.read_text(), 'standard')
+        self.assertFalse((self.root / 'codm_performance_state/0' / (PACKAGE + '.mode')).exists())
         self.commands.unlink()
         self.env['MOCK_RUNNING_AFTER'] = '1'
         self.assertNotEqual(self.run_mode('launch').returncode, 0)
         self.assertNotIn('launch ', self.commands.read_text())
+
+    def test_launch_command_failure_restores_newly_changed_mode(self):
+        self.env['MOCK_AM_EXIT_FAIL'] = '1'
+        result = self.run_mode('launch')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.mode.read_text(), 'standard')
+        self.assertIn('Previous mode restored.', result.stdout)
+
+    def test_failed_launch_preserves_mode_when_game_started(self):
+        self.env.update(MOCK_AM_FAIL='1', MOCK_AM_STARTED='1')
+        result = self.run_mode('launch')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.mode.read_text(), 'performance')
+        self.assertTrue((self.root / 'codm_performance_state/0' / (PACKAGE + '.mode')).exists())
+        self.assertIn('Game is running', result.stdout)
+
+    def test_failed_launch_preserves_existing_user_selection(self):
+        self.assertEqual(self.run_mode('enable').returncode, 0)
+        self.env['MOCK_AM_FAIL'] = '1'
+        self.assertNotEqual(self.run_mode('launch').returncode, 0)
+        self.assertEqual(self.mode.read_text(), 'performance')
+        self.assertTrue((self.root / 'codm_performance_state/0' / (PACKAGE + '.mode')).exists())
+
+    def test_failed_launch_does_not_restore_on_another_android_user(self):
+        self.env.update(MOCK_AM_FAIL='1', MOCK_AM_SWITCH_USER='1')
+        result = self.run_mode('launch')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.mode.read_text(), 'performance')
+        self.assertTrue((self.root / 'codm_performance_state/0' / (PACKAGE + '.mode')).exists())
+        self.assertIn('Android user changed', result.stdout)
+
+    def test_failed_launch_retains_backup_if_restoration_fails(self):
+        self.env.update(MOCK_AM_FAIL='1', MOCK_RESTORE_FAIL='1')
+        result = self.run_mode('launch')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.mode.read_text(), 'performance')
+        self.assertTrue((self.root / 'codm_performance_state/0' / (PACKAGE + '.mode')).exists())
+        self.assertIn('Automatic restoration failed', result.stdout)
 
 
 if __name__ == '__main__':
