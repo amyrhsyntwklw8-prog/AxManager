@@ -2,6 +2,7 @@ package frb.axeron.manager.ui.screen
 
 import android.util.AtomicFile
 import android.os.Build
+import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -39,11 +40,14 @@ import frb.axeron.manager.ai.ChatTextFile
 import frb.axeron.manager.ai.ConversationMemory
 import frb.axeron.manager.codm.CodmDiagnosticPrompt
 import frb.axeron.manager.codm.CodmDiagnostics
+import frb.axeron.manager.codm.CodmLauncher
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+
+private const val GROQ_CHAT_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 
 /** A configured online model or a separately running local model server. */
 @Composable
@@ -244,6 +248,11 @@ fun AiAssistantPanel() {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(enabled = !busy, onClick = { showOnDevice = true }) { Text("مدل آفلاین روی گوشی") }
             Text("دستیار هوش مصنوعی")
+            TextButton(onClick = {
+                if (!CodmLauncher.open(context)) {
+                    Toast.makeText(context, "نسخهٔ قابل اجرای کالاف موبایل پیدا نشد.", Toast.LENGTH_SHORT).show()
+                }
+            }) { Text("باز کردن کالاف موبایل روی گوشی") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Switch(checked = offline, enabled = !busy, onCheckedChange = {
                     offline = it
@@ -262,6 +271,12 @@ fun AiAssistantPanel() {
                     TextButton(enabled = !busy, onClick = {
                         updateOnlineEndpoint("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
                     }) { Text("Gemini") }
+                    TextButton(enabled = !busy, onClick = {
+                        updateOnlineEndpoint(GROQ_CHAT_ENDPOINT)
+                    }) { Text("Groq") }
+                }
+                if (onlineEndpoint.trim() == GROQ_CHAT_ENDPOINT) {
+                    Text("برای سهمیهٔ رایگان Groq، کلید API حساب خودت را وارد کن و «دریافت فهرست مدل‌ها» را بزن. سهمیه محدود است.")
                 }
             }
             OutlinedTextField(
