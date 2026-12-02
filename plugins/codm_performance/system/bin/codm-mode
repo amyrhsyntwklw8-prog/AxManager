@@ -53,6 +53,39 @@ report_device() {
     printf 'Android: %s\n' "$(getprop ro.build.version.release)"
 }
 
+report_display() {
+    display_dump=$(dumpsys -t 5 display 2>/dev/null) || {
+        echo 'Display information is unavailable.'
+        return 1
+    }
+    # Read only the primary display's supported modes. Other devices in the dump and
+    # current render rate can differ from the built-in panel's advertised peak.
+    peak=$(printf '%s\n' "$display_dump" | LC_ALL=C awk '
+        /^[[:space:]]*mBaseDisplayInfo=DisplayInfo\{.*", displayId 0,/ {
+            line = $0
+            if (!sub(/^.*,[[:space:]]*supportedModes[[:space:]]*\[/, "", line)) exit
+            while (match(line, /^\{id=[^}]+\}/)) {
+                mode = substr(line, 1, RLENGTH)
+                line = substr(line, RLENGTH + 1)
+                if (!match(mode, /,[[:space:]]*fps=[0-9]+(\.[0-9]+)?[,}]/)) exit
+                fps = substr(mode, RSTART, RLENGTH - 1)
+                sub(/^.*=/, "", fps)
+                if (fps + 0 > max) max = fps + 0
+                if (line ~ /^\]/) {
+                    if (max > 0) printf "%g\n", max
+                    exit
+                }
+                if (!sub(/^,[[:space:]]*/, "", line)) exit
+            }
+            exit
+        }')
+    if [ -z "$peak" ]; then
+        echo 'Maximum refresh rate could not be read for the primary display.'
+        return 1
+    fi
+    printf 'Primary display: up to %s Hz (advertised display mode, not measured game FPS).\n' "$peak"
+}
+
 read_modes() {
     check_user || return 1
     output=$(cmd game list-modes "$1" 2>&1) || { printf '%s\n' "$output"; return 1; }
@@ -64,6 +97,10 @@ read_modes() {
 
 operation=${1:-status}
 package=${2:-}
+if [ "$operation" = display ]; then
+    report_display
+    exit $?
+fi
 if [ "$operation" = status ] && [ -z "$package" ]; then
     report_identity
     report_device
@@ -258,5 +295,5 @@ case "$operation" in
             echo 'Previous mode restored.'
         fi
         ;;
-    *) echo 'Usage: codm-mode status|config|enable|restore|launch|session [package]'; exit 1 ;;
+    *) echo 'Usage: codm-mode display or codm-mode status|config|enable|restore|launch|session [package]'; exit 1 ;;
 esac

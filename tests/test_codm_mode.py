@@ -23,6 +23,7 @@ class GameModeTest(unittest.TestCase):
         self.mode = self.root / 'mode'
         self.mode.write_text('standard')
         self.commands = self.root / 'commands'
+        self.display_dump = self.root / 'display-dump'
         self.write_command('pm', '''#!/bin/sh
 [ "${MOCK_SWITCH_ON_PM:-0}" != 1 ] || echo 10 > "$MOCK_USERFILE"
 [ "$1" = path ] && [ "$2" = --user ] && [ "$4" = com.activision.callofduty.shooter ]
@@ -36,6 +37,7 @@ case "$1" in ro.product.manufacturer) echo Samsung ;; ro.product.model) echo Tes
 echo "${MOCK_UID:-2000}"
 ''')
         self.write_command('dumpsys', '''#!/bin/sh
+if [ "$*" = '-t 5 display' ]; then cat "$MOCK_DISPLAY_DUMP"; exit $?; fi
 [ "$1" = package ] && [ "$2" = com.activision.callofduty.shooter ] || exit 1
 [ "${MOCK_DUMP_FAIL:-0}" != 1 ] || exit 1
 echo '  versionCode=321 minSdk=21 targetSdk=35'
@@ -85,6 +87,7 @@ exit 1
                         AXERONDIR=str(self.root),
                         MOCK_STARTED=str(self.root / 'running'),
                         MOCK_USERFILE=str(self.root / 'current_user'),
+                        MOCK_DISPLAY_DUMP=str(self.display_dump),
                         MOCK_COMMANDS=str(self.commands), MOCK_AVAILABLE='standard,performance,battery,custom')
 
     def write_command(self, name, body):
@@ -136,6 +139,34 @@ exit 1
         self.assertIn('Current: standard', result.stdout)
         self.assertIn('mode=performance,fps=60,scaling=0.8', result.stdout)
         self.assertEqual(self.mode.read_text(), 'standard')
+        self.assertFalse(self.commands.exists())
+
+    def test_display_ignores_other_displays_and_hz_outside_supported_modes(self):
+        self.display_dump.write_text(
+            ' mBaseDisplayInfo=DisplayInfo{"External", displayId 2, supportedModes [{id=5, fps=240.0}]}\n'
+            ' mBaseDisplayInfo=DisplayInfo{"Built-in Screen", displayId 0, renderFrameRate 60.0, '
+            'supportedModes [{id=1, width=1080, height=2340, fps=60.0, vsync=60.0, '
+            'alternativeRefreshRates=[], supportedHdrTypes=[1, 2]}, '
+            '{id=2, width=1080, height=2340, fps=120.0, vsync=120.0}], '
+            'appsSupportedModes [{id=3, fps=144.0}]}\n'
+        )
+        result = self.run_mode('display', '')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('up to 120 Hz', result.stdout)
+        self.assertNotIn('240', result.stdout)
+        self.assertNotIn('144', result.stdout)
+        self.assertFalse(self.commands.exists())
+
+    def test_display_fails_cleanly_without_primary_modes_or_read_permission(self):
+        result = self.run_mode('display', '')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('unavailable', result.stdout)
+        self.display_dump.write_text(
+            ' mBaseDisplayInfo=DisplayInfo{"Built-in", displayId 0, supportedModes [{id=1, fps=60.0},\n'
+        )
+        result = self.run_mode('display', '')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('could not be read', result.stdout)
         self.assertFalse(self.commands.exists())
 
     def test_status_reports_actual_execution_identity(self):

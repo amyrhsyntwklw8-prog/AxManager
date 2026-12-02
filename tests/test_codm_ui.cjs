@@ -7,7 +7,7 @@ const html = fs.readFileSync(path.join(__dirname, '../plugins/codm_performance/w
 const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
 
 function createPage() {
-  const buttons = ['status', 'enable', 'restore', 'launch', 'config', 'session'].map(action => ({
+  const buttons = Array.from(html.matchAll(/<button data-action="([^"]+)"/g), ([, action]) => ({
     dataset: { action }, disabled: false,
     addEventListener(type, handler) { this.click = handler; },
   }));
@@ -71,4 +71,11 @@ test('session button requests automatic restoration for the chosen package', () 
   page.select.value = 'com.garena.game.codm';
   page.buttons[5].click();
   assert.equal(page.calls[0].command, 'codm-mode session com.garena.game.codm');
+});
+
+test('display button makes a read-only query without a game package', () => {
+  const page = createPage();
+  page.select.value = 'not a package';
+  page.buttons.find(button => button.dataset.action === 'display').click();
+  assert.equal(page.calls[0].command, 'codm-mode display');
 });

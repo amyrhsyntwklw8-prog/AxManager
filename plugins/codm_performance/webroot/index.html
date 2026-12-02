@@ -15,6 +15,8 @@ body{background:#111827;color:#f9fafb;font:16px sans-serif;line-height:1.7;margi
 <select id="package"><option value="com.activision.callofduty.shooter">Global</option><option value="com.garena.game.codm">Garena</option><option value="com.tencent.tmgp.kr.codm">Korea</option><option value="com.vng.codmvn">Vietnam</option></select>
 <div><button data-action="status">وضعیت</button><button data-action="enable">فعال کردن عملکرد</button><button data-action="restore">بازگرداندن حالت قبلی</button><button data-action="launch">فعال‌سازی و اجرای بازی</button><button data-action="config">بررسی تنظیمات حالت بازی</button></div>
 <button data-action="session">اجرای بازی با بازگردانی خودکار</button>
+<button data-action="display">بررسی سقف نوسازی نمایشگر</button>
+<p>عدد نمایشگر بر حسب هرتز است. برای سنجش FPS واقعی، هنگام بازی از شمارندهٔ فریم گوشی استفاده کنید.</p>
 <p>بازگردانی خودکار پس از پایان فرایند بازی تلاش می‌شود. خروج از صفحه ممکن است فرایند را نبندد؛ اگر نظارت متوقف شد یا گوشی کاربر را عوض کرد، دکمهٔ بازگرداندن دستی را بزنید.</p>
 <p>دکمهٔ بررسی، تنظیماتی را که اندروید برای بازی گزارش می‌کند نشان می‌دهد؛ این تنظیمات لزوماً گزینه‌های گرافیکی داخل بازی نیستند.</p>
 <p>دکمهٔ وضعیت شناسهٔ اجرای افزونه را نشان می‌دهد: ۰ یعنی روت و ۲۰۰۰ یعنی دسترسی شل اندروید.</p>
@@ -25,7 +27,7 @@ const allowed = new Set(['com.activision.callofduty.shooter','com.garena.game.co
 let nextCallback = 0;
 function run(action) {
   const pkg = document.getElementById('package').value, result = document.getElementById('result');
-  if (!allowed.has(pkg) || !['status','enable','restore','launch','config','session'].includes(action)) return;
+  if (action !== 'display' && (!allowed.has(pkg) || !['status','enable','restore','launch','config','session'].includes(action))) return;
   if (!window.ksu || !ksu.exec) { result.textContent = 'این صفحه باید در AxManager باز شود.'; return; }
   const buttons = document.querySelectorAll('button');
   buttons.forEach(button => button.disabled = true);
@@ -34,7 +36,7 @@ function run(action) {
   const timer = setTimeout(() => finish('پاسخی دریافت نشد؛ وضعیت را دوباره بررسی کنید.'), 30000);
   const finish = (text) => { clearTimeout(timer); delete window[callback]; buttons.forEach(button => button.disabled = false); result.textContent = text; };
   window[callback] = (code, out, err) => finish((out || '') + (err ? '\n' + err : '') + (code ? '\nExit: ' + code : ''));
-  try { ksu.exec('codm-mode ' + action + ' ' + pkg, '{}', callback); }
+  try { ksu.exec(action === 'display' ? 'codm-mode display' : 'codm-mode ' + action + ' ' + pkg, '{}', callback); }
   catch (err) { finish(String(err)); }
 }
 document.querySelectorAll('button[data-action]').forEach(button => button.addEventListener('click', () => run(button.dataset.action)));
