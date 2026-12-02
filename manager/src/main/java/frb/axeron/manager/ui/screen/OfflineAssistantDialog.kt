@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -30,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import frb.axeron.manager.ai.OfflineInference
+import frb.axeron.manager.ai.ChatClient
+import frb.axeron.manager.ai.ConversationMemory
 import frb.axeron.manager.ai.OfflineModelFile
 import frb.axeron.manager.ai.OfflineModel
 import kotlinx.coroutines.CancellationException
@@ -39,6 +42,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.io.File
 
 private val modelLock = Mutex()
 
@@ -57,6 +61,26 @@ internal fun OfflineAssistantDialog(onClose: () -> Unit) {
     var answer by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
+    val historyDirectory = remember(directory) { File(directory, "on-device-history") }
+    val profile = remember(selected) { ConversationMemory.Profile(true, "on-device:v1", selected.name, "") }
+    var historyReady by remember(profile) { mutableStateOf(false) }
+    var savedQuestion by remember(profile) { mutableStateOf("") }
+    var historyStatus by remember(profile) { mutableStateOf("") }
+
+    LaunchedEffect(profile, supported) {
+        if (!supported) return@LaunchedEffect
+        try {
+            val last = withContext(Dispatchers.IO) { ConversationMemory.load(historyDirectory, profile) }
+            savedQuestion = last.getOrNull(0)?.content.orEmpty()
+            answer = last.getOrNull(1)?.content.orEmpty()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            historyStatus = "خواندن پاسخ ذخیره‌شده ناموفق بود."
+        } finally {
+            historyReady = true
+        }
+    }
 
     val importModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val requested = picking
@@ -99,15 +123,18 @@ internal fun OfflineAssistantDialog(onClose: () -> Unit) {
                 if (!supported) {
                     Text("این موتور به دستگاه و نسخهٔ ARM64 برنامه نیاز دارد.")
                 } else {
-                    Text("مدل را انتخاب کن. مدل بزرگ‌تر حافظهٔ آزاد بیشتری می‌خواهد. پس از وارد کردن، سؤال و پاسخ روی گوشی می‌مانند.")
+                    Text("مدل را انتخاب کن. آخرین سؤال و پاسخ هر مدل به‌صورت رمزگذاری‌شده روی گوشی می‌ماند. هر درخواست مستقل است.")
                     OfflineModel.entries.forEach { option ->
                         FilterChip(
                             selected = option == selected,
                             enabled = !working && picking == null,
                             onClick = {
-                                selection = option.name
-                                answer = ""
-                                status = ""
+                                if (selection != option.name) {
+                                    selection = option.name
+                                    question = ""
+                                    answer = ""
+                                    status = ""
+                                }
                             },
                             label = { Text(option.title) },
                         )
@@ -135,14 +162,14 @@ internal fun OfflineAssistantDialog(onClose: () -> Unit) {
                             modifier = Modifier.fillMaxWidth(), enabled = !working, maxLines = 5,
                             label = { Text("پرسش") },
                         )
-                        TextButton(enabled = !working && question.isNotBlank(), onClick = {
-                            val input = selected.formatQuestion(question.trim()).toByteArray(Charsets.UTF_8)
+                        TextButton(enabled = !working && historyReady && question.isNotBlank(), onClick = {
+                            val prompt = question.trim()
+                            val input = selected.formatQuestion(prompt).toByteArray(Charsets.UTF_8)
                             working = true
                             status = "در حال پاسخ‌گویی روی گوشی…"
-                            answer = ""
                             scope.launch {
                                 try {
-                                    answer = withContext(Dispatchers.IO) {
+                                    val response = withContext(Dispatchers.IO) {
                                         modelLock.withLock {
                                             val info = ActivityManager.MemoryInfo()
                                             context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(info)
@@ -156,7 +183,22 @@ internal fun OfflineAssistantDialog(onClose: () -> Unit) {
                                                 .let(selected::formatAnswer)
                                         }
                                     }
+                                    answer = response
+                                    savedQuestion = prompt
                                     status = ""
+                                    try {
+                                        withContext(Dispatchers.IO) {
+                                            ConversationMemory.save(historyDirectory, profile, listOf(
+                                                ChatClient.Turn("user", prompt),
+                                                ChatClient.Turn("assistant", response.take(ChatClient.MAX_HISTORY_CHARS - prompt.length)),
+                                            ))
+                                        }
+                                        historyStatus = ""
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        historyStatus = "پاسخ تولید شد، اما ذخیرهٔ آن ناموفق بود."
+                                    }
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (e: java.io.IOException) {
@@ -177,8 +219,7 @@ internal fun OfflineAssistantDialog(onClose: () -> Unit) {
                                     }
                                     if (removed) {
                                         installed = false
-                                        answer = ""
-                                        status = "مدل پاک شد."
+                                        status = "فایل مدل پاک شد."
                                     } else {
                                         status = "پاک کردن مدل ناموفق بود."
                                     }
@@ -187,7 +228,31 @@ internal fun OfflineAssistantDialog(onClose: () -> Unit) {
                         }) { Text("پاک کردن مدل") }
                     }
                     if (status.isNotEmpty()) Text(status)
-                    if (answer.isNotEmpty()) Text(answer)
+                    if (historyStatus.isNotEmpty()) Text(historyStatus)
+                    if (answer.isNotEmpty()) {
+                        Text("پرسش آخر: $savedQuestion")
+                        Text(answer)
+                    }
+                    if (answer.isNotEmpty() || historyStatus.isNotEmpty()) {
+                        TextButton(enabled = !working && historyReady, onClick = {
+                            working = true
+                            scope.launch {
+                                try {
+                                    withContext(Dispatchers.IO) { ConversationMemory.save(historyDirectory, profile, emptyList()) }
+                                    savedQuestion = ""
+                                    answer = ""
+                                    historyStatus = ""
+                                    status = "پاسخ ذخیره‌شده پاک شد."
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    historyStatus = "پاک کردن پاسخ ذخیره‌شده ناموفق بود."
+                                } finally {
+                                    working = false
+                                }
+                            }
+                        }) { Text("پاک کردن پاسخ ذخیره‌شده") }
+                    }
                 }
             }
         },

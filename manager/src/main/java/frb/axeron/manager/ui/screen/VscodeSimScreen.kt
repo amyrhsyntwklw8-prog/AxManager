@@ -1,8 +1,13 @@
 package frb.axeron.manager.ui.screen
 
 import android.content.Context
+import android.content.Intent
+import android.content.ActivityNotFoundException
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import android.os.BatteryManager
 import android.util.Base64
+import android.util.AtomicFile
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,10 +24,17 @@ import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import frb.axeron.api.AxeronCommandSession
 import frb.axeron.manager.ui.component.AxTopAppBar
 import frb.axeron.manager.ui.util.shellQuote
+import frb.axeron.manager.ui.util.EditorDraft
 import frb.axeron.manager.ui.util.editorCommand
 import frb.axeron.manager.ui.util.SessionCommandDispatcher
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileNotFoundException
 import java.net.ServerSocket
 
 fun isDangerSim(s: String): String? {
@@ -36,15 +48,39 @@ fun freePort(def: Int): Int {
     return try { ServerSocket(0).use { it.localPort } } catch (_: Exception) { def }
 }
 
+private val editorDraftLock = Mutex()
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Destination<RootGraph>
 @Composable
 fun VscodeSimScreen(navigator: DestinationsNavigator) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    var code by remember { mutableStateOf("echo hello from sim\nid\ngetprop ro.product.model") }
+    var code by remember { mutableStateOf(EditorDraft.DEFAULT.code) }
     var out by remember { mutableStateOf("آماده... اول ⚡ را بزن") }
-    var lang by remember { mutableStateOf("sh") }
+    var lang by remember { mutableStateOf(EditorDraft.DEFAULT.language) }
+    val draftFile = remember(ctx) { AtomicFile(File(ctx.noBackupFilesDir, "vscode-editor-v1.json")) }
+    var draftLoaded by remember { mutableStateOf(false) }
+    var draftSaving by remember { mutableStateOf(false) }
+    var draftStatus by remember { mutableStateOf("") }
+    LaunchedEffect(draftFile) {
+        try {
+            val saved = withContext(Dispatchers.IO) {
+                editorDraftLock.withLock { draftFile.openRead().use(EditorDraft::read) }
+            }
+            code = saved.code
+            lang = saved.language
+            draftStatus = "پیش‌نویس ذخیره‌شده باز شد."
+        } catch (_: FileNotFoundException) {
+            // First use.
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            draftStatus = "خواندن پیش‌نویس قبلی ناموفق بود."
+        } finally {
+            draftLoaded = true
+        }
+    }
     var sysMode by remember { mutableStateOf(false) } // Workspace mode changes the working directory, not privileges.
     var portTxt by remember { mutableStateOf("8080") }
     var pathTxt by remember { mutableStateOf("") }
@@ -55,6 +91,24 @@ fun VscodeSimScreen(navigator: DestinationsNavigator) {
     val simDir = remember { File(ctx.filesDir, "sim/workspace").apply { mkdirs() }.absolutePath + "/" + "www".let { File(ctx.filesDir, "sim/workspace/www").apply { mkdirs() }; "" } }
     // sim root:
     val simRoot = remember { File(ctx.filesDir, "sim/workspace").absolutePath }
+
+    val openMedia = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            try {
+                val mime = withContext(Dispatchers.IO) { ctx.contentResolver.getType(uri) }
+                if (mime?.let { it.startsWith("image/") || it.startsWith("video/") } != true) {
+                    out = "نوع فایل عکس یا ویدیو شناخته نشد."
+                } else {
+                    ctx.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                }
+            } catch (_: ActivityNotFoundException) {
+                out = "برنامه‌ای برای باز کردن فایل پیدا نشد."
+            } catch (_: SecurityException) {
+                out = "دسترسی به فایل ممکن نیست."
+            }
+        }
+    }
 
     val (session, dispatcher) = remember {
         val shell = AxeronCommandSession()
@@ -101,10 +155,38 @@ fun VscodeSimScreen(navigator: DestinationsNavigator) {
         }
     }
 
-    fun runEditor() {
-        val b64 = Base64.encodeToString(code.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
-        val plan = editorCommand(simRoot, lang, b64)
-        runServerCmd(plan.command, "save and run ${plan.path}")
+    fun saveEditor(run: Boolean) {
+        if (!draftLoaded || draftSaving) return
+        val draft = EditorDraft(lang, code)
+        draftSaving = true
+        scope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    editorDraftLock.withLock {
+                        val stream = draftFile.startWrite()
+                        try {
+                            stream.write(draft.encode())
+                            draftFile.finishWrite(stream)
+                        } catch (e: Exception) {
+                            draftFile.failWrite(stream)
+                            throw e
+                        }
+                    }
+                }
+                draftStatus = "پیش‌نویس روی گوشی ذخیره شد."
+                if (run) {
+                    val b64 = Base64.encodeToString(draft.code.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+                    val plan = editorCommand(simRoot, draft.language, b64)
+                    runServerCmd(plan.command, "save and run ${plan.path}")
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                draftStatus = "ذخیرهٔ پیش‌نویس ناموفق بود."
+            } finally {
+                draftSaving = false
+            }
+        }
     }
 
     Scaffold(topBar = {
@@ -120,22 +202,33 @@ fun VscodeSimScreen(navigator: DestinationsNavigator) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 var exp by remember { mutableStateOf(false) }
                 ExposedDropdownMenuBox(expanded = exp, onExpandedChange = { exp = !exp }) {
-                    TextField(value = lang, onValueChange = {}, readOnly = true, modifier = Modifier.menuAnchor().weight(1f), label = { Text("lang") })
+                    TextField(value = lang, onValueChange = {}, readOnly = true, enabled = draftLoaded && !draftSaving, modifier = Modifier.menuAnchor().weight(1f), label = { Text("lang") })
                     ExposedDropdownMenu(expanded = exp, onDismissRequest = { exp = false }) {
-                        listOf("sh", "py", "html", "c", "cpp", "java").forEach {
-                            DropdownMenuItem(text = { Text(it) }, onClick = { lang = it; exp = false })
+                        EditorDraft.LANGUAGES.forEach {
+                            DropdownMenuItem(text = { Text(it) }, onClick = { lang = it; draftStatus = ""; exp = false })
                         }
                     }
                 }
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Switch(checked = sysMode, onCheckedChange = { sysMode = it })
+                    Switch(checked = sysMode, enabled = !draftSaving, onCheckedChange = { sysMode = it })
                     Text(if (fa) " سیستم" else " sys")
                 }
             }
             Text(if (fa) "فضای کار فقط پوشه اجرا را عوض می‌کند؛ دستورها با مجوز سرور اجرا می‌شوند." else "Workspace mode changes the working directory; commands use server privileges.")
-            TextField(value = code, onValueChange = { code = it }, modifier = Modifier.fillMaxWidth().height(220.dp), label = { Text("code") })
+            TextField(
+                value = code, enabled = draftLoaded && !draftSaving,
+                onValueChange = {
+                    code = it.take(EditorDraft.MAX_CHARS)
+                    draftStatus = if (it.length > EditorDraft.MAX_CHARS) "حداکثر ۲۴٬۰۰۰ نویسه." else ""
+                },
+                modifier = Modifier.fillMaxWidth().height(220.dp), label = { Text("code") },
+            )
+            if (draftStatus.isNotEmpty()) Text(draftStatus)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { runEditor() }) { Text("▶ اجرا") }
+                Button(enabled = draftLoaded && !draftSaving, onClick = { saveEditor(true) }) { Text("▶ اجرا") }
+                FilledTonalButton(enabled = draftLoaded && !draftSaving, onClick = { saveEditor(false) }) {
+                    Text(if (fa) "ذخیرهٔ کد" else "Save code")
+                }
                 FilledTonalButton(onClick = {
                     val bm = ctx.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
                     val lvl = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
@@ -170,6 +263,10 @@ fun VscodeSimScreen(navigator: DestinationsNavigator) {
                     runServerCmd("ss -tln 2>&1 || netstat -tln 2>&1")
                 }) { Text("ports") }
             }
+            FilledTonalButton(onClick = {
+                try { openMedia.launch(arrayOf("image/*", "video/*")) }
+                catch (_: ActivityNotFoundException) { out = "انتخابگر فایل در دسترس نیست." }
+            }) { Text(if (fa) "باز کردن عکس یا ویدیو" else "Open photo or video") }
             AiAssistantPanel()
             TextField(value = aiQ, onValueChange = { aiQ = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (fa) "از دستیار بپرس: باتری را نشان بده" else "ask: show battery") })
             Button(onClick = {

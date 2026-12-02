@@ -1,6 +1,7 @@
 package frb.axeron.manager.ui.screen
 
 import android.util.AtomicFile
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import frb.axeron.manager.ai.AssistantConnections
 import frb.axeron.manager.ai.ChatClient
 import frb.axeron.manager.ai.ChatImage
+import frb.axeron.manager.ai.loadVideoFrame
 import frb.axeron.manager.ai.ChatTextFile
 import frb.axeron.manager.ai.ConversationMemory
 import kotlinx.coroutines.CancellationException
@@ -78,6 +80,8 @@ fun AiAssistantPanel() {
     var showOnDevice by remember { mutableStateOf(false) }
     if (showOnDevice) OfflineAssistantDialog { showOnDevice = false }
     var attachment by remember(profile) { mutableStateOf<ChatImage?>(null) }
+    var attachmentFromVideo by remember(profile) { mutableStateOf(false) }
+    var pickingVideo by remember { mutableStateOf(false) }
     var textAttachment by remember(profile) { mutableStateOf<ChatTextFile?>(null) }
     var pickingTextFor by remember { mutableStateOf<ConversationMemory.Profile?>(null) }
     val pickText = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -103,6 +107,8 @@ fun AiAssistantPanel() {
     var pickingFor by remember { mutableStateOf<ConversationMemory.Profile?>(null) }
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         val selectedFor = pickingFor
+        val fromVideo = pickingVideo
+        pickingVideo = false
         pickingFor = null
         if (uri != null && !busy && selectedFor == profile && loadedProfile == profile) {
             busy = true
@@ -110,13 +116,19 @@ fun AiAssistantPanel() {
             scope.launch {
                 try {
                     attachment = withContext(Dispatchers.IO) {
-                        context.contentResolver.openInputStream(uri)?.use { ChatImage.read(it) }
-                            ?: error("Unable to read image")
+                        if (fromVideo && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                            loadVideoFrame(context, uri)
+                        } else {
+                            context.contentResolver.openInputStream(uri)?.use { ChatImage.read(it) }
+                                ?: error("Unable to read image")
+                        }
                     }
+                    attachmentFromVideo = fromVideo
                     result = ""
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) {
-                    result = "عکس خوانده نشد. یک فایل JPEG یا PNG حداکثر ۴ مِبی‌بایت انتخاب کن."
+                    result = if (fromVideo) "خواندن فریم ویدیو ناموفق بود. ویدیوی محلی با وضوح تا 4K را امتحان کن."
+                    else "عکس خوانده نشد. یک فایل JPEG یا PNG حداکثر ۴ مِبی‌بایت انتخاب کن."
                 } finally { busy = false }
             }
         }
@@ -327,19 +339,29 @@ fun AiAssistantPanel() {
                     }) { Text("خطای نصب") }
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(enabled = !busy && loadedProfile == profile, onClick = {
-                    pickingFor = profile
-                    try {
-                        pickImage.launch(arrayOf("image/jpeg", "image/png"))
-                    } catch (_: android.content.ActivityNotFoundException) {
-                        pickingFor = null
-                        result = "انتخابگر فایل در دسترس نیست."
-                    }
-                }) { Text(if (attachment == null) "انتخاب عکس" else "تغییر عکس") }
-                if (attachment != null) {
-                    TextButton(enabled = !busy, onClick = { attachment = null }) { Text("برداشتن عکس") }
+            fun chooseImage(video: Boolean) {
+                pickingFor = profile
+                pickingVideo = video
+                try {
+                    pickImage.launch(if (video) arrayOf("video/*") else arrayOf("image/jpeg", "image/png"))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    pickingFor = null
+                    pickingVideo = false
+                    result = "انتخابگر فایل در دسترس نیست."
                 }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(enabled = !busy && loadedProfile == profile, onClick = { chooseImage(false) }) {
+                    Text("انتخاب عکس")
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+                    TextButton(enabled = !busy && loadedProfile == profile, onClick = { chooseImage(true) }) {
+                        Text("انتخاب فریم ویدیو")
+                    }
+                }
+            }
+            if (attachment != null) {
+                TextButton(enabled = !busy, onClick = { attachment = null }) { Text("برداشتن پیوست تصویری") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(enabled = !busy && loadedProfile == profile, onClick = {
@@ -359,7 +381,8 @@ fun AiAssistantPanel() {
                 Text("فایل فقط با «ارسال» به مدل این اتصال فرستاده می‌شود. فایل در تاریخچه ذخیره نمی‌شود؛ پرسش و پاسخ ذخیره می‌شوند.")
             }
             if (attachment != null) {
-                Text("عکس انتخاب شده است و فقط با «ارسال» به مدل همین اتصال فرستاده می‌شود. خود عکس در تاریخچه نمی‌ماند.")
+                Text(if (attachmentFromVideo) "فقط یک فریم نزدیک میانهٔ ویدیو با «ارسال» فرستاده می‌شود. صدا و خود ویدیو فرستاده نمی‌شوند."
+                    else "عکس فقط با «ارسال» به مدل این اتصال فرستاده می‌شود. خود عکس در تاریخچه نمی‌ماند.")
             }
             Button(enabled = !busy && loadedProfile == profile && question.isNotBlank(), onClick = {
                 val requestEndpoint = endpoint.trim()
