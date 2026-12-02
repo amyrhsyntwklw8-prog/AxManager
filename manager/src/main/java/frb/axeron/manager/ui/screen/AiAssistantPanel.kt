@@ -11,6 +11,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -22,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import frb.axeron.manager.ai.AssistantConnections
 import frb.axeron.manager.ai.ChatClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -35,18 +37,66 @@ fun AiAssistantPanel() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val memoryFile = remember { File(context.noBackupFilesDir, "assistant_instructions.txt") }
+    val connectionFile = remember { AtomicFile(File(context.noBackupFilesDir, "assistant_connections.json")) }
+    val loaded = remember(connectionFile) {
+        runCatching { AssistantConnections.decode(connectionFile.readFully().toString(Charsets.UTF_8)) }
+            .getOrDefault(AssistantConnections())
+    }
+    var savedConnections by remember(loaded) { mutableStateOf(loaded) }
     var instructions by remember {
         mutableStateOf(runCatching { AtomicFile(memoryFile).openRead().bufferedReader(Charsets.UTF_8).use { it.readText() } }.getOrDefault(""))
     }
-    var offline by remember { mutableStateOf(true) }
-    var localEndpoint by remember { mutableStateOf("http://127.0.0.1:8080/v1/chat/completions") }
-    var onlineEndpoint by remember { mutableStateOf("") }
-    var model by remember { mutableStateOf("") }
+    var offline by remember { mutableStateOf(loaded.offline) }
+    var localEndpoint by remember { mutableStateOf(loaded.local?.endpoint ?: AssistantConnections.DEFAULT_LOCAL_ENDPOINT) }
+    var onlineEndpoint by remember { mutableStateOf(loaded.online?.endpoint.orEmpty()) }
+    var localModel by remember { mutableStateOf(loaded.local?.model.orEmpty()) }
+    var onlineModel by remember { mutableStateOf(loaded.online?.model.orEmpty()) }
+    val endpoint = if (offline) localEndpoint else onlineEndpoint
+    val model = if (offline) localModel else onlineModel
     var apiKey by remember { mutableStateOf("") }
     var question by remember { mutableStateOf("") }
     var result by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val history = remember { mutableStateListOf<ChatClient.Turn>() }
+
+    fun saveConnections(clear: Boolean) {
+        val local = offline
+        busy = true
+        scope.launch {
+            try {
+                val updated = if (clear) AssistantConnections()
+                else savedConnections.withConnection(local, endpoint, model)
+                withContext(Dispatchers.IO) {
+                    val stream = connectionFile.startWrite()
+                    try {
+                        stream.write(updated.encode().toByteArray(Charsets.UTF_8))
+                        connectionFile.finishWrite(stream)
+                    } catch (e: Exception) {
+                        connectionFile.failWrite(stream)
+                        throw e
+                    }
+                }
+                savedConnections = updated
+                if (clear) {
+                    offline = true
+                    localEndpoint = AssistantConnections.DEFAULT_LOCAL_ENDPOINT
+                    onlineEndpoint = ""
+                    localModel = ""
+                    onlineModel = ""
+                    apiKey = ""
+                    history.clear()
+                }
+                result = if (clear) "تنظیمات اتصال پاک شدند." else "نشانی و نام مدل روی گوشی ذخیره شدند."
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                result = if (clear) "پاک کردن تنظیمات ناموفق بود."
+                else "ذخیره ناموفق بود. نشانی اتصال و نام مدل را بررسی کنید."
+            } finally {
+                busy = false
+            }
+        }
+    }
 
     Card {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -62,16 +112,24 @@ fun AiAssistantPanel() {
             Text(if (offline) "یک سرور مدل سازگار باید روی گوشی در حال اجرا باشد."
                  else "نشانی HTTPS سرویس سازگار و در صورت نیاز کلید آن را وارد کنید.")
             OutlinedTextField(
-                value = if (offline) localEndpoint else onlineEndpoint,
+                value = endpoint,
                 onValueChange = {
-                    if (offline) localEndpoint = it else onlineEndpoint = it
+                    val value = it.take(AssistantConnections.MAX_ENDPOINT_LENGTH)
+                    if (value != endpoint) {
+                        if (offline) localEndpoint = value else {
+                            onlineEndpoint = value
+                            // Do not send a key entered for the previous address to a new host.
+                            apiKey = ""
+                        }
+                    }
                     history.clear()
                     result = ""
                 }, enabled = !busy,
                 modifier = Modifier.fillMaxWidth(), label = { Text("نشانی کامل chat completions") }, singleLine = true
             )
             OutlinedTextField(value = model, onValueChange = {
-                model = it
+                if (offline) localModel = it.take(AssistantConnections.MAX_MODEL_LENGTH)
+                else onlineModel = it.take(AssistantConnections.MAX_MODEL_LENGTH)
                 history.clear()
                 result = ""
             }, enabled = !busy, modifier = Modifier.fillMaxWidth(),
@@ -83,6 +141,12 @@ fun AiAssistantPanel() {
                     result = ""
                 }, enabled = !busy, modifier = Modifier.fillMaxWidth(),
                     label = { Text("کلید API (ذخیره نمی‌شود)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(enabled = !busy && endpoint.isNotBlank() && model.isNotBlank(),
+                    onClick = { saveConnections(clear = false) }) { Text("ذخیره اتصال") }
+                TextButton(enabled = !busy && (savedConnections.local != null || savedConnections.online != null),
+                    onClick = { saveConnections(clear = true) }) { Text("پاک کردن اتصال‌ها") }
             }
             OutlinedTextField(value = instructions, onValueChange = { instructions = it.take(8000) },
                 modifier = Modifier.fillMaxWidth(), label = { Text("دستورهایی که دستیار به خاطر می‌سپارد") })
@@ -107,8 +171,18 @@ fun AiAssistantPanel() {
             }) { Text("ذخیره دستورها") }
             OutlinedTextField(value = question, onValueChange = { question = it.take(12000) },
                 modifier = Modifier.fillMaxWidth(), label = { Text("پرسش") })
-            Button(enabled = !busy, onClick = {
-                val endpoint = if (offline) localEndpoint.trim() else onlineEndpoint.trim()
+            if (question.isBlank()) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(enabled = !busy, onClick = {
+                        question = "چه راه‌های امنی برای کاهش گرما و مصرف باتری در اندروید وجود دارد؟"
+                    }) { Text("گرما و باتری") }
+                    TextButton(enabled = !busy, onClick = {
+                        question = "چه اطلاعاتی برای تشخیص خطای نصب APK لازم است؟"
+                    }) { Text("خطای نصب") }
+                }
+            }
+            Button(enabled = !busy && question.isNotBlank(), onClick = {
+                val requestEndpoint = endpoint.trim()
                 val local = offline
                 val selectedModel = model
                 val key = if (local) "" else apiKey.trim()
@@ -119,7 +193,7 @@ fun AiAssistantPanel() {
                     busy = true
                     try {
                         val answer = withContext(Dispatchers.IO) {
-                            ChatClient.ask(endpoint, local, selectedModel, key, savedInstructions, prompt, previous)
+                            ChatClient.ask(requestEndpoint, local, selectedModel, key, savedInstructions, prompt, previous)
                         }
                         history.add(ChatClient.Turn("user", prompt))
                         history.add(ChatClient.Turn("assistant", answer))

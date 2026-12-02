@@ -41,8 +41,7 @@ public final class ChatClient {
         return ask(endpoint, offline, model, token, instructions, question, Collections.emptyList());
     }
 
-    public static String ask(String endpoint, boolean offline, String model, String token,
-                             String instructions, String question, List<Turn> history) throws IOException {
+    static URI validateEndpoint(String endpoint, boolean offline) throws IOException {
         URI uri;
         try {
             uri = URI.create(endpoint.trim());
@@ -62,6 +61,12 @@ public final class ChatClient {
             throw new IOException(offline ? "Offline mode requires a local endpoint"
                     : "Online mode requires HTTPS");
         }
+        return uri;
+    }
+
+    public static String ask(String endpoint, boolean offline, String model, String token,
+                             String instructions, String question, List<Turn> history) throws IOException {
+        URI uri = validateEndpoint(endpoint, offline);
         if (model.trim().isEmpty() || question.trim().isEmpty()) {
             throw new IOException("Model and question are required");
         }
