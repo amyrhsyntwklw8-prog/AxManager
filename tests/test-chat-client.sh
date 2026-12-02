@@ -17,7 +17,7 @@ dependency hamcrest.jar org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar 66f
 classpath="$scratch:$scratch/gson.jar:$scratch/junit.jar:$scratch/hamcrest.jar"
 assistant=manager/src/main/java/frb/axeron/manager/ai
 javac --add-modules jdk.httpserver -cp "$classpath" -d "$scratch" \
-    "$assistant/ChatClient.java" "$assistant/ChatImage.java" tests/ChatClientTest.java tests/ChatImageTest.java
+    "$assistant/ChatClient.java" "$assistant/ChatImage.java" "$assistant/ChatTextFile.java" tests/ChatClientTest.java tests/ChatImageTest.java
 java --add-modules jdk.httpserver -Djava.awt.headless=true -cp "$classpath" \
     org.junit.runner.JUnitCore frb.axeron.manager.ai.ChatImageTest
 keytool -genkeypair -alias localhost -keyalg RSA -keysize 2048 -dname CN=localhost \

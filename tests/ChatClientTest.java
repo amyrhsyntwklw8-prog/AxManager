@@ -4,6 +4,8 @@ import com.sun.net.httpserver.HttpServer;
 import com.sun.net.httpserver.HttpsConfigurator;
 import com.sun.net.httpserver.HttpsServer;
 import frb.axeron.manager.ai.ChatClient;
+import frb.axeron.manager.ai.ChatTextFile;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.FileInputStream;
 import java.net.InetSocketAddress;
@@ -90,6 +92,19 @@ public class ChatClientTest {
                 exchange.getResponseBody().write(response);
             } finally { exchange.close(); }
         });
+        server.createContext("/file", exchange -> {
+            try {
+                JsonObject input = JsonParser.parseString(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
+                var messages = input.getAsJsonArray("messages");
+                require(messages.size() == 2, "Wrong file history length");
+                require(messages.get(0).getAsJsonObject().get("content").getAsString().equals("Earlier"), "Prior turn changed");
+                require(messages.get(1).getAsJsonObject().get("content").getAsString()
+                        .equals("Summarize\n\n[Selected text file begins]\nسلام\n[Selected text file ends]"), "File message incorrect");
+                byte[] response = "{\"choices\":[{\"message\":{\"content\":\"file-ok\"}}]}".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, response.length);
+                exchange.getResponseBody().write(response);
+            } finally { exchange.close(); }
+        });
         server.createContext("/invalid", exchange -> {
             byte[] response = "{}".getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(200, response.length);
@@ -112,6 +127,9 @@ public class ChatClientTest {
             rejectCatalog(base + "/redirect/chat/completions", true, "", "HTTP 302");
             rejectCatalog(base + "/v1/chat/completions", true, "abc\ninjected", "Invalid API key");
             require(ChatClient.ask(base + "/chat", true, "test-model", "", "فارسی جواب بده", "سلام").equals("درود"), "Wrong answer");
+            ChatTextFile file = ChatTextFile.read(new ByteArrayInputStream("سلام".getBytes(StandardCharsets.UTF_8)));
+            require(ChatClient.ask(base + "/file", true, "test-model", "", "", file.withQuestion("Summarize"),
+                    Collections.singletonList(new ChatClient.Turn("user", "Earlier"))).equals("file-ok"), "File transfer failed");
             var history = Arrays.asList(new ChatClient.Turn("user", "نام من چیست؟"), new ChatClient.Turn("assistant", "نمی‌دانم"));
             require(ChatClient.ask(base + "/history", true, "test-model", "", "فارسی جواب بده", "چرا؟", history).equals("چون نگفتید"), "Conversation response incorrect");
             try {
