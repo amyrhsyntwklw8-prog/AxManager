@@ -239,6 +239,11 @@
     <string name="activate_access_system">System</string>
     <string name="activate_access_granted">Granted</string>
     <string name="activate_access_missing">Not granted</string>
+    <string name="activate_access_info">Wireless debugging starts the service as shell, not root. Secure access is checked after the service connects; system settings and notifications can be managed below.</string>
+    <string name="activate_access_notifications">Notifications</string>
+    <string name="activate_access_manage_system">Manage system settings access</string>
+    <string name="activate_access_manage_notifications">Manage notifications for pairing</string>
+    <string name="activate_access_settings_unavailable">Open AxManager settings in Android to manage this access.</string>
     <string name="activate_section_this_device">This device</string>
     <string name="activate_section_other_device">Another device</string>
     <string name="adb_tcp_not_active">TCP debugging isn\'t active</string>

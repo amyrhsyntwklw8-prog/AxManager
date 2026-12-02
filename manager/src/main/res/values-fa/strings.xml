@@ -2,6 +2,15 @@
     <string name="activate">فعال‌سازی</string>
     <string name="activate_section_this_device">این گوشی</string>
     <string name="activate_section_other_device">دستگاه دیگر</string>
+    <string name="activate_access_secure">تنظیمات امن</string>
+    <string name="activate_access_system">تنظیمات سیستم</string>
+    <string name="activate_access_granted">فعال</string>
+    <string name="activate_access_missing">غیرفعال</string>
+    <string name="activate_access_info">اشکال‌زدایی بی‌سیم سرویس را با دسترسی شل اجرا می‌کند و روت نیست. دسترسی تنظیمات امن پس از اتصال سرویس بررسی می‌شود؛ تنظیمات سیستم و اعلان‌ها را از دکمه‌های زیر مدیریت کن.</string>
+    <string name="activate_access_notifications">اعلان‌ها</string>
+    <string name="activate_access_manage_system">مدیریت دسترسی تنظیمات سیستم</string>
+    <string name="activate_access_manage_notifications">مدیریت اعلان برای جفت‌سازی</string>
+    <string name="activate_access_settings_unavailable">برای مدیریت دسترسی، تنظیمات AxManager را در اندروید باز کن.</string>
     <string name="activate_by_wireless">شروع با اشکال‌زدایی بی‌سیم</string>
     <string name="activate_by_wireless_desc">به Wi-Fi وصل شو و در گزینه‌های برنامه‌نویس، اشکال‌زدایی USB و بی‌سیم را روشن کن. اعلان‌های AxManager را فعال کن و «شروع جفت‌سازی» را بزن. در تنظیمات بی‌سیم «جفت‌سازی دستگاه با کد» را انتخاب کن و کد شش‌رقمی را در اعلان AxManager وارد کن.\n\nاین روش AxManager را با دسترسی شل اجرا می‌کند و روت ایجاد نمی‌کند. پس از راه‌اندازی مجدد گوشی ممکن است نیاز به فعال‌سازی دوباره باشد.</string>
     <string name="enable_wireless_debugging">روشن کردن اشکال‌زدایی بی‌سیم</string>

@@ -1,6 +1,7 @@
 package frb.axeron.manager.ui.screen
 
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
@@ -49,6 +50,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -78,6 +80,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.VerticalDivider
+import androidx.core.app.NotificationManagerCompat
 import com.ramcosta.composedestinations.annotation.Destination
 import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
@@ -204,28 +207,69 @@ fun ActivateScreen(navigator: DestinationsNavigator, viewModelGlobal: ViewModelG
     }
 }
 
-/** Whether the app can write Secure/Global and System settings by itself, in one line. */
+private data class ActivationAccess(
+    val secure: Boolean,
+    val system: Boolean,
+    val notifications: Boolean,
+)
+
+/** Show the grants used by wireless pairing and direct settings changes. */
 @Composable
 private fun SettingsAccessCard() {
     val context = LocalContext.current
-    val access by produceState(
-        SettingsAccess.canWriteSecure(context) to SettingsAccess.canWriteSystem(context)
-    ) {
+    fun readAccess() = ActivationAccess(
+        SettingsAccess.canWriteSecure(context),
+        SettingsAccess.canWriteSystem(context),
+        NotificationManagerCompat.from(context).areNotificationsEnabled(),
+    )
+    val access by produceState(readAccess()) {
         while (true) {
             delay(2000)
-            value = SettingsAccess.canWriteSecure(context) to SettingsAccess.canWriteSystem(context)
+            value = readAccess()
+        }
+    }
+
+    fun openSettings(intent: Intent) {
+        try {
+            context.startActivity(intent)
+        } catch (_: android.content.ActivityNotFoundException) {
+            try {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+                        .setData(Uri.fromParts("package", context.packageName, null))
+                )
+            } catch (_: android.content.ActivityNotFoundException) {
+                Toast.makeText(context, R.string.activate_access_settings_unavailable, Toast.LENGTH_SHORT).show()
+            } catch (_: SecurityException) {
+                Toast.makeText(context, R.string.activate_access_settings_unavailable, Toast.LENGTH_SHORT).show()
+            }
+        } catch (_: SecurityException) {
+            Toast.makeText(context, R.string.activate_access_settings_unavailable, Toast.LENGTH_SHORT).show()
         }
     }
 
     AxCard {
-        Row(
+        Column(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            AccessItem(R.string.activate_access_secure, access.first, Modifier.weight(1f))
-            VerticalDivider(modifier = Modifier.height(20.dp))
-            AccessItem(R.string.activate_access_system, access.second, Modifier.weight(1f))
+            Text(stringResource(R.string.activate_access_info), style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                AccessItem(R.string.activate_access_secure, access.secure, Modifier.weight(1f))
+                VerticalDivider(modifier = Modifier.height(20.dp))
+                AccessItem(R.string.activate_access_system, access.system, Modifier.weight(1f))
+            }
+            AccessItem(R.string.activate_access_notifications, access.notifications, Modifier.fillMaxWidth())
+            TextButton(onClick = {
+                openSettings(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS).setData(
+                    Uri.fromParts("package", context.packageName, null)
+                ))
+            }) { Text(stringResource(R.string.activate_access_manage_system)) }
+            TextButton(onClick = {
+                openSettings(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(
+                    Settings.EXTRA_APP_PACKAGE, context.packageName
+                ))
+            }) { Text(stringResource(R.string.activate_access_manage_notifications)) }
         }
     }
 }
