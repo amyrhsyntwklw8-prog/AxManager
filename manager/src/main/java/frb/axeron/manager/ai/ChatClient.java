@@ -24,7 +24,7 @@ public final class ChatClient {
     public static final int MAX_HISTORY_CHARS = 48000;
     private ChatClient() {}
 
-    /** A prior user or assistant message, kept only for the current conversation. */
+    /** A prior user or assistant message. */
     public static final class Turn {
         private final String role;
         private final String content;
@@ -37,6 +37,7 @@ public final class ChatClient {
             this.content = content;
         }
         public String getContent() { return content; }
+        public String getRole() { return role; }
     }
 
     public static String ask(String endpoint, boolean offline, String model, String token,

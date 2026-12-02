@@ -5,7 +5,7 @@ import com.google.gson.JsonParser
 
 internal data class AssistantConnection(val endpoint: String, val model: String)
 
-/** Only data needed to reconnect is persisted. Keys and conversation contents are session-only. */
+/** Connection settings contain neither API keys nor conversation content. */
 internal data class AssistantConnections(
     val offline: Boolean = true,
     val local: AssistantConnection? = null,

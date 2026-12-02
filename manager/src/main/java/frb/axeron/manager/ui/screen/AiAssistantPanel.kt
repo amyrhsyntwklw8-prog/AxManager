@@ -17,6 +17,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -29,6 +30,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import frb.axeron.manager.ai.AssistantConnections
 import frb.axeron.manager.ai.ChatClient
+import frb.axeron.manager.ai.ConversationMemory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -63,6 +65,27 @@ fun AiAssistantPanel() {
     var busy by remember { mutableStateOf(false) }
     var modelChoices by remember { mutableStateOf<List<String>>(emptyList()) }
     val history = remember { mutableStateListOf<ChatClient.Turn>() }
+    val historyDirectory = remember { File(context.noBackupFilesDir, "assistant_history") }
+    val profile = ConversationMemory.Profile(offline, endpoint.trim(), model.trim(), if (offline) "" else apiKey.trim())
+    var loadedProfile by remember { mutableStateOf<ConversationMemory.Profile?>(null) }
+    var historyStorageAvailable by remember { mutableStateOf(false) }
+    var historyWarning by remember { mutableStateOf("") }
+    var showHistory by remember { mutableStateOf(false) }
+
+    LaunchedEffect(profile) {
+        loadedProfile = null
+        historyStorageAvailable = false
+        historyWarning = ""
+        history.clear()
+        if (profile.endpoint.isBlank() || profile.model.isBlank()) return@LaunchedEffect
+        try {
+            val previous = withContext(Dispatchers.IO) { ConversationMemory.load(historyDirectory, profile) }
+            history.addAll(previous)
+            historyStorageAvailable = true
+        } catch (e: CancellationException) { throw e }
+        catch (_: Exception) { historyWarning = "خواندن تاریخچه ناموفق بود؛ گفت‌وگوی جدید در این نشست ذخیره نمی‌شود." }
+        loadedProfile = profile
+    }
 
     fun selectModel(value: String) {
         if (offline) localModel = value.take(AssistantConnections.MAX_MODEL_LENGTH)
@@ -117,6 +140,22 @@ fun AiAssistantPanel() {
                 busy = false
             }
         }
+    }
+
+    if (showHistory) {
+        AlertDialog(
+            onDismissRequest = { showHistory = false },
+            title = { Text("گفت‌وگوهای اخیر") },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 400.dp)) {
+                    items(history.toList()) { turn ->
+                        Text((if (turn.role == "user") "شما: " else "دستیار: ") + turn.content,
+                            modifier = Modifier.padding(vertical = 6.dp))
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showHistory = false }) { Text("بستن") } }
+        )
     }
 
     if (modelChoices.isNotEmpty()) {
@@ -206,7 +245,8 @@ fun AiAssistantPanel() {
             OutlinedTextField(value = instructions, onValueChange = { instructions = it.take(8000) },
                 modifier = Modifier.fillMaxWidth(), label = { Text("دستورهایی که دستیار به خاطر می‌سپارد") })
             Text("دستورهای بالا همراه پرسش به مدل انتخابی ارسال می‌شوند؛ این کار مدل را آموزش نمی‌دهد.")
-            Text("تا شش پرسش و پاسخ اخیر همان نشست همراه پرسش بعدی ارسال می‌شوند. با تغییر مدل، نشانی یا کلید، یا بستن صفحه، تاریخچه پاک می‌شود؛ پاسخ‌های طولانی ممکن است در تاریخچه نمانند.")
+            Text("تا شش پرسش و پاسخ اخیر هر اتصال و کلید روی گوشی رمزگذاری و ذخیره می‌شوند و همراه پرسش بعدی به همان مدل ارسال می‌شوند. پاسخ‌های طولانی ممکن است در تاریخچه نمانند. این حافظه مدل را آموزش نمی‌دهد.")
+            if (historyWarning.isNotEmpty()) Text(historyWarning)
             Button(enabled = !busy, onClick = {
                 val text = instructions
                 scope.launch {
@@ -236,7 +276,7 @@ fun AiAssistantPanel() {
                     }) { Text("خطای نصب") }
                 }
             }
-            Button(enabled = !busy && question.isNotBlank(), onClick = {
+            Button(enabled = !busy && loadedProfile == profile && question.isNotBlank(), onClick = {
                 val requestEndpoint = endpoint.trim()
                 val local = offline
                 val selectedModel = model
@@ -244,6 +284,8 @@ fun AiAssistantPanel() {
                 val savedInstructions = instructions
                 val prompt = question
                 val previous = history.toList()
+                val requestProfile = profile
+                val canSave = historyStorageAvailable
                 scope.launch {
                     busy = true
                     try {
@@ -258,14 +300,37 @@ fun AiAssistantPanel() {
                             history.removeAt(0)
                         }
                         result = answer
+                        if (canSave) {
+                            try {
+                                val snapshot = history.toList()
+                                withContext(Dispatchers.IO) { ConversationMemory.save(historyDirectory, requestProfile, snapshot) }
+                                historyWarning = ""
+                            } catch (e: CancellationException) { throw e }
+                            catch (_: Exception) { historyWarning = "ذخیره تاریخچه ناموفق بود؛ این گفت‌وگو فقط در همین نشست باقی می‌ماند." }
+                        }
                     } catch (e: CancellationException) { throw e }
                     catch (e: Exception) { result = "خطا: ${e.message ?: "اتصال ناموفق"}" }
                     finally { busy = false }
                 }
             }) { Text(if (busy) "در حال انجام..." else "ارسال") }
-            Button(enabled = !busy && history.isNotEmpty(), onClick = {
-                history.clear()
-                result = "تاریخچه این گفت‌وگو پاک شد."
+            TextButton(enabled = !busy && loadedProfile == profile && history.isNotEmpty(),
+                onClick = { showHistory = true }) { Text("نمایش گفت‌وگوهای اخیر") }
+            Button(enabled = !busy && loadedProfile == profile && (history.isNotEmpty() || !historyStorageAvailable), onClick = {
+                val selected = profile
+                scope.launch {
+                    busy = true
+                    try {
+                        withContext(Dispatchers.IO) {
+                            ConversationMemory.save(historyDirectory, selected, emptyList())
+                        }
+                        historyStorageAvailable = true
+                        history.clear()
+                        historyWarning = ""
+                        result = "تاریخچه این اتصال پاک شد."
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { historyWarning = "پاک کردن تاریخچه ناموفق بود." }
+                    finally { busy = false }
+                }
             }) { Text("پاک کردن تاریخچه گفت‌وگو") }
             if (result.isNotEmpty()) Text(result)
         }
