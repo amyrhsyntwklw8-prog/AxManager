@@ -38,6 +38,8 @@ import frb.axeron.manager.ai.ConversationMemory
 import frb.axeron.manager.ai.OfflineModelFile
 import frb.axeron.manager.ai.OfflineModelParts
 import frb.axeron.manager.ai.OfflineModel
+import frb.axeron.manager.codm.CodmDiagnosticPrompt
+import frb.axeron.manager.codm.CodmDiagnostics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -250,6 +252,18 @@ internal fun OfflineAssistantDialog(onClose: () -> Unit) {
                             modifier = Modifier.fillMaxWidth(), enabled = !working, maxLines = 5,
                             label = { Text("پرسش") },
                         )
+                        TextButton(enabled = !working && question.isBlank(), onClick = {
+                            working = true
+                            scope.launch {
+                                try {
+                                    question = withContext(Dispatchers.IO) {
+                                        CodmDiagnosticPrompt.format(CodmDiagnostics.capture(context))
+                                    }
+                                } catch (e: CancellationException) { throw e }
+                                catch (_: Exception) { status = "خواندن وضعیت دستگاه ناموفق بود." }
+                                finally { working = false }
+                            }
+                        }) { Text("تهیه پرسش تشخیص کالاف") }
                         TextButton(enabled = !working && historyReady && question.isNotBlank(), onClick = {
                             val prompt = question.trim()
                             val input = selected.formatQuestion(prompt).toByteArray(Charsets.UTF_8)

@@ -37,6 +37,8 @@ import frb.axeron.manager.ai.ChatImage
 import frb.axeron.manager.ai.loadVideoFrame
 import frb.axeron.manager.ai.ChatTextFile
 import frb.axeron.manager.ai.ConversationMemory
+import frb.axeron.manager.codm.CodmDiagnosticPrompt
+import frb.axeron.manager.codm.CodmDiagnostics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -329,6 +331,20 @@ fun AiAssistantPanel() {
             }) { Text("ذخیره دستورها") }
             OutlinedTextField(value = question, onValueChange = { question = it.take(12000) },
                 modifier = Modifier.fillMaxWidth(), label = { Text("پرسش") })
+            TextButton(enabled = !busy && question.isBlank(), onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        val prepared = withContext(Dispatchers.IO) {
+                            CodmDiagnosticPrompt.format(CodmDiagnostics.capture(context))
+                        }
+                        if (question.isBlank()) question = prepared
+                    } catch (e: CancellationException) { throw e }
+                    catch (_: Exception) { result = "خواندن وضعیت دستگاه ناموفق بود." }
+                    finally { busy = false }
+                }
+            }) { Text("تهیه پرسش تشخیص کالاف") }
+            Text("وضعیت گرما و باتری به پرسش اضافه می‌شود؛ فقط با زدن «ارسال» به مدل فرستاده می‌شود.")
             if (question.isBlank()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(enabled = !busy, onClick = {
