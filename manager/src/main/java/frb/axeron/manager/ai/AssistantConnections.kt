@@ -25,6 +25,7 @@ internal data class AssistantConnections(
 
     companion object {
         const val DEFAULT_LOCAL_ENDPOINT = "http://127.0.0.1:8080/v1/chat/completions"
+        const val COLIBRI_LOCAL_ENDPOINT = "http://127.0.0.1:8000/v1/chat/completions"
         const val MAX_ENDPOINT_LENGTH = 2048
         const val MAX_MODEL_LENGTH = 200
 

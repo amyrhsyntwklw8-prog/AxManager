@@ -10,6 +10,16 @@ import java.io.IOException
 
 class AssistantConnectionsTest {
     @Test
+    fun persistsColibriLoopbackPresetWithoutRelaxingOnlineTransport() {
+        val endpoint = AssistantConnections.COLIBRI_LOCAL_ENDPOINT
+        val stored = AssistantConnections().withConnection(true, endpoint, "qwen3-0.6b-instruct-colibri")
+        assertEquals(stored, AssistantConnections.decode(stored.encode()))
+        assertThrows(IOException::class.java) {
+            AssistantConnections().withConnection(false, endpoint, "model")
+        }
+    }
+
+    @Test
     fun restoresEachModelWithItsOwnEndpoint() {
         val original = AssistantConnections()
             .withConnection(true, " http://127.0.0.1:8080/v1/chat/completions ", "local")

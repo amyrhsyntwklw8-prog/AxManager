@@ -263,6 +263,15 @@ fun AiAssistantPanel() {
             }
             Text(if (offline) "یک سرور مدل سازگار باید روی گوشی در حال اجرا باشد."
                  else "نشانی HTTPS سرویس سازگار و در صورت نیاز کلید آن را وارد کنید.")
+            if (offline) {
+                TextButton(enabled = !busy, onClick = {
+                    localEndpoint = AssistantConnections.COLIBRI_LOCAL_ENDPOINT
+                    localModel = ""
+                    modelChoices = emptyList()
+                    history.clear()
+                    result = "برای اتصال، سرور Colibri باید روی همین گوشی اجرا باشد؛ سپس فهرست مدل‌ها را دریافت کن."
+                }) { Text("نشانی Colibri روی همین گوشی") }
+            }
             if (!offline) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(enabled = !busy, onClick = {
