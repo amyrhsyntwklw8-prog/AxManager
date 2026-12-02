@@ -12,14 +12,15 @@ body{background:#111827;color:#f9fafb;font:16px sans-serif;line-height:1.7;margi
 <p>برای اجرای بازی از این صفحه ابتدا بازی را ببندید. حالت عملکرد بررسی و سپس بازی باز می‌شود.</p>
 <label for="package">نسخه بازی</label>
 <select id="package"><option value="com.activision.callofduty.shooter">Global</option><option value="com.garena.game.codm">Garena</option><option value="com.tencent.tmgp.kr.codm">Korea</option><option value="com.vng.codmvn">Vietnam</option></select>
-<div><button data-action="status">وضعیت</button><button data-action="enable">فعال کردن عملکرد</button><button data-action="restore">بازگرداندن حالت قبلی</button><button data-action="launch">فعال‌سازی و اجرای بازی</button></div>
+<div><button data-action="status">وضعیت</button><button data-action="enable">فعال کردن عملکرد</button><button data-action="restore">بازگرداندن حالت قبلی</button><button data-action="launch">فعال‌سازی و اجرای بازی</button><button data-action="config">بررسی تنظیمات حالت بازی</button></div>
+<p>دکمهٔ بررسی، تنظیماتی را که اندروید برای بازی گزارش می‌کند نشان می‌دهد؛ این تنظیمات لزوماً گزینه‌های گرافیکی داخل بازی نیستند.</p>
 <pre id="result" aria-live="polite">آماده</pre>
 <script>
 const allowed = new Set(['com.activision.callofduty.shooter','com.garena.game.codm','com.tencent.tmgp.kr.codm','com.vng.codmvn']);
 let nextCallback = 0;
 function run(action) {
   const pkg = document.getElementById('package').value, result = document.getElementById('result');
-  if (!allowed.has(pkg) || !['status','enable','restore','launch'].includes(action)) return;
+  if (!allowed.has(pkg) || !['status','enable','restore','launch','config'].includes(action)) return;
   if (!window.ksu || !ksu.exec) { result.textContent = 'این صفحه باید در AxManager باز شود.'; return; }
   const buttons = document.querySelectorAll('button');
   buttons.forEach(button => button.disabled = true);

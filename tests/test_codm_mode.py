@@ -43,6 +43,11 @@ if [ "$1 $2" = 'game list-modes' ]; then
   printf '%s current mode: %s, available game modes: [%s]\\n' "$3" "$(cat "$MOCK_MODE")" "$MOCK_AVAILABLE"
   exit 0
 fi
+if [ "$1 $2" = 'game list-configs' ]; then
+  [ "${MOCK_CONFIG_FAIL:-0}" != 1 ] || { echo 'config query failed'; exit 1; }
+  printf '%s interventions: %s\\n' "$3" "${MOCK_CONFIG:-No interventions}"
+  exit 0
+fi
 if [ "$1 $2" = 'game mode' ]; then
   echo "$3 $4" >> "$MOCK_COMMANDS"
   [ "${MOCK_SET_FAIL:-0}" != 1 ] || { echo 'set failed'; exit 1; }
@@ -95,6 +100,23 @@ exit 1
         self.assertNotEqual(self.run_mode('enable', 'com.example;touch injected').returncode, 0)
         self.mode.write_text('unknown')
         self.assertNotEqual(self.run_mode('enable').returncode, 0)
+        self.assertFalse(self.commands.exists())
+
+    def test_config_reports_actual_modes_and_interventions_without_changes(self):
+        self.env['MOCK_CONFIG'] = 'mode=performance,fps=60,scaling=0.8'
+        result = self.run_mode('config')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('Current: standard', result.stdout)
+        self.assertIn('mode=performance,fps=60,scaling=0.8', result.stdout)
+        self.assertEqual(self.mode.read_text(), 'standard')
+        self.assertFalse(self.commands.exists())
+
+    def test_config_reports_query_error_without_changing_mode(self):
+        self.env['MOCK_CONFIG_FAIL'] = '1'
+        result = self.run_mode('config')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('config query failed', result.stdout)
+        self.assertEqual(self.mode.read_text(), 'standard')
         self.assertFalse(self.commands.exists())
 
     def test_saved_mode_is_separate_per_android_user(self):

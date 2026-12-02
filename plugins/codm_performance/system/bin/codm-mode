@@ -42,6 +42,16 @@ valid_package "$package" || { echo 'Select a supported Call of Duty Mobile packa
 pm path --user "$user_id" "$package" >/dev/null 2>&1 || { echo 'Package not installed for the current user.'; exit 1; }
 case "$operation" in
     status) read_modes "$package" || exit 1; printf 'Current: %s\nAvailable: %s\n' "$current" "$available" ;;
+    config)
+        read_modes "$package" || exit 1
+        printf 'Current: %s\nAvailable: %s\n' "$current" "$available"
+        output=$(cmd game list-configs "$package" 2>&1) || {
+            printf '%s\n' "$output"
+            echo 'Game intervention configuration could not be read.'
+            exit 1
+        }
+        printf '%s\n' "$output"
+        ;;
     launch)
         # Do not force-stop a running game or claim that an existing session was prepared.
         command -v pidof >/dev/null 2>&1 || { echo 'Cannot check whether the game is running.'; exit 1; }
@@ -82,5 +92,5 @@ case "$operation" in
             echo 'Previous mode restored.'
         fi
         ;;
-    *) echo 'Usage: codm-mode status|enable|restore|launch [package]'; exit 1 ;;
+    *) echo 'Usage: codm-mode status|config|enable|restore|launch [package]'; exit 1 ;;
 esac
