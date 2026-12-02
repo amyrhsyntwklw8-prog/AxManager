@@ -314,20 +314,25 @@ fun HomeScreen(navigator: DestinationsNavigator, viewModelGlobal: ViewModelGloba
             // With the server off, Quick Settings still works through the settings permissions
             // the server granted earlier; offer it while both are held.
             val context = LocalContext.current
-            if (isRunning) {
-                val codmPlugin = pluginViewModel.plugins.find { it.prop.id == "codm_performance" }
-                val ready = codmPlugin?.enabled == true && codmPlugin.hasWebUi
-                FilledTonalButton(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        if (ready) context.startActivity(WebUIActivity.intentFor(context, "codm_performance"))
-                        else navigator.navigate(PluginScreenDestination)
+            val codmPlugin = pluginViewModel.plugins.find { it.prop.id == "codm_performance" }
+            val ready = isRunning && codmPlugin?.enabled == true && codmPlugin.hasWebUi
+            FilledTonalButton(
+                modifier = Modifier.fillMaxWidth(),
+                onClick = {
+                    when {
+                        !isRunning -> navigator.navigate(ActivateScreenDestination)
+                        ready -> context.startActivity(WebUIActivity.intentFor(context, "codm_performance"))
+                        else -> navigator.navigate(PluginScreenDestination)
                     }
-                ) {
-                    Text(stringResource(if (ready) R.string.codm_game_mode_open else R.string.codm_game_mode_manage))
                 }
-                if (ready) CodmThermalStatus()
+            ) {
+                Text(stringResource(when {
+                    !isRunning -> R.string.codm_game_mode_activate
+                    ready -> R.string.codm_game_mode_open
+                    else -> R.string.codm_game_mode_manage
+                }))
             }
+            if (ready) CodmThermalStatus()
             val quickSettingsOffline = remember(isRunning) {
                 !isRunning && SettingsAccess.canWriteWithoutServer(context)
             }

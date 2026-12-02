@@ -805,6 +805,7 @@
     <string name="volume_down">Volume DOWN</string>
     <string name="codm_game_mode_open">Open COD Mobile Game Mode</string>
     <string name="codm_game_mode_manage">Manage COD Mobile Game Mode plugin</string>
+    <string name="codm_game_mode_activate">Activate AxManager to use COD Mobile Game Mode</string>
     <string name="codm_thermal_check">Check device thermal status</string>
     <string name="codm_thermal_none">Thermal status: no throttling reported.</string>
     <string name="codm_thermal_light">Thermal status: light throttling.</string>
