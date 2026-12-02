@@ -15,11 +15,22 @@ trap 'rm -rf -- "$signing_dir"' EXIT
 export AXMANAGER_SIGNING_FILE="$signing_dir/build.keystore"
 case "$variant" in
     debug)
-        export AXMANAGER_STORE_PASSWORD=android AXMANAGER_KEY_ALIAS=androiddebugkey AXMANAGER_KEY_PASSWORD=android
-        keytool -genkeypair -keystore "$AXMANAGER_SIGNING_FILE" -storetype JKS \
-            -alias "$AXMANAGER_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass:env AXMANAGER_STORE_PASSWORD -keypass:env AXMANAGER_KEY_PASSWORD \
-            -dname 'CN=Android Debug,O=Android,C=US'
+        if [[ -n ${AXMANAGER_DEBUG_SIGNING_KEY_BASE64:-}${AXMANAGER_DEBUG_STORE_PASSWORD:-}${AXMANAGER_DEBUG_KEY_ALIAS:-}${AXMANAGER_DEBUG_KEY_PASSWORD:-} ]]; then
+            : "${AXMANAGER_DEBUG_SIGNING_KEY_BASE64:?Set all four debug signing secrets}"
+            : "${AXMANAGER_DEBUG_STORE_PASSWORD:?Set all four debug signing secrets}"
+            : "${AXMANAGER_DEBUG_KEY_ALIAS:?Set all four debug signing secrets}"
+            : "${AXMANAGER_DEBUG_KEY_PASSWORD:?Set all four debug signing secrets}"
+            printf '%s' "$AXMANAGER_DEBUG_SIGNING_KEY_BASE64" | base64 --decode > "$AXMANAGER_SIGNING_FILE"
+            export AXMANAGER_STORE_PASSWORD="$AXMANAGER_DEBUG_STORE_PASSWORD"
+            export AXMANAGER_KEY_ALIAS="$AXMANAGER_DEBUG_KEY_ALIAS"
+            export AXMANAGER_KEY_PASSWORD="$AXMANAGER_DEBUG_KEY_PASSWORD"
+        else
+            export AXMANAGER_STORE_PASSWORD=android AXMANAGER_KEY_ALIAS=androiddebugkey AXMANAGER_KEY_PASSWORD=android
+            keytool -genkeypair -keystore "$AXMANAGER_SIGNING_FILE" -storetype JKS \
+                -alias "$AXMANAGER_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+                -storepass:env AXMANAGER_STORE_PASSWORD -keypass:env AXMANAGER_KEY_PASSWORD \
+                -dname 'CN=Android Debug,O=Android,C=US'
+        fi
         gradle_args=(:manager:testDebugUnitTest :manager:assembleDebug)
         ;;
     release)
@@ -33,6 +44,7 @@ case "$variant" in
     *) echo "Unsupported build variant: $variant" >&2; exit 1 ;;
 esac
 unset AXMANAGER_SIGNING_KEY_BASE64
+unset AXMANAGER_DEBUG_SIGNING_KEY_BASE64 AXMANAGER_DEBUG_STORE_PASSWORD AXMANAGER_DEBUG_KEY_ALIAS AXMANAGER_DEBUG_KEY_PASSWORD
 
 bash ./gradlew "${gradle_args[@]}" --no-daemon --max-workers=2
 unset AXMANAGER_STORE_PASSWORD AXMANAGER_KEY_PASSWORD AXMANAGER_KEY_ALIAS

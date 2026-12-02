@@ -4,7 +4,22 @@
 
 در مخزن GitHub وارد **Actions → Build AxManager APK → Run workflow** شوید و شاخهٔ `codespace-silver-garbanzo-gxpq7wwx6jg5h9x9` را انتخاب کنید.
 
-- **debug**: بدون تنظیم رمز یا Secret ساخته می‌شود. پس از موفقیت، `AxManager-debug` را از **Artifacts** دانلود و فایل `AxManager-debug.apk` را از داخل آن استخراج و نصب کنید. هر اجرا کلید آزمایشی تازه می‌سازد؛ به‌روزرسانی روی نصب قبلی با امضای متفاوت ممکن نیست. قبل از حذف نصب قبلی، از داده‌های موردنیاز پشتیبان بگیرید.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:dcf23e6386bec615e616d033a0d94e7387a8d8473745161ea809a247a732085a -->
+
+- **debug**: بدون Secret همچنان کلید آزمایشی تازه در هر اجرا ساخته می‌شود. برای داشتن امضای ثابت در اجراهای بعدی، هر چهار Secret زیر را در **Settings → Secrets and variables → Actions** تنظیم کنید. از یک کلید اختصاصی Debug استفاده کنید و کلید Release را به آن ندهید:
+
+  | نام | مقدار |
+  |---|---|
+  | `AXMANAGER_DEBUG_SIGNING_KEY_BASE64` | محتوای Base64 فایل keystore اختصاصی Debug |
+  | `AXMANAGER_DEBUG_STORE_PASSWORD` | رمز keystore |
+  | `AXMANAGER_DEBUG_KEY_ALIAS` | نام alias کلید |
+  | `AXMANAGER_DEBUG_KEY_PASSWORD` | رمز کلید |
+
+  اگر فقط بخشی از این چهار Secret تنظیم شود ساخت متوقف می‌شود. برای ایجاد کلید جدید می‌توانید خارج از مخزن `keytool -genkeypair -keystore axmanager-debug.keystore -storetype JKS -alias axmanager-debug -keyalg RSA -keysize 2048 -validity 10000` را اجرا کنید. `keytool` رمز را از شما می‌پرسد. محتوای `base64 -w 0 axmanager-debug.keystore` را فقط در Secret مربوط قرار دهید و کلید و رمزها را در جای امن نگه دارید؛ آن‌ها را داخل مخزن یا گفتگو نفرستید. پس از موفقیت، `AxManager-debug` را از Artifacts دانلود و APK داخل آن را نصب کنید. نصب روی نسخهٔ قبلی فقط با امضای سازگار ممکن است؛ پیش از هر حذف از اطلاعات موردنیاز پشتیبان بگیرید.
+
+<!-- /coderabbit-ai-generated:v1 -->
 - **release**: خروجی بهینه‌شدهٔ ARM64 با کلید خودتان است. در **Settings → Secrets and variables → Actions** چهار Secret زیر را ایجاد کنید و سپس نوع ساخت `release` را انتخاب کنید:
 
   | نام | مقدار |
