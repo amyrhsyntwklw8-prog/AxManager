@@ -79,3 +79,13 @@ test('display button makes a read-only query without a game package', () => {
   page.buttons.find(button => button.dataset.action === 'display').click();
   assert.equal(page.calls[0].command, 'codm-mode display');
 });
+
+test('diagnostics uses the selected game and displays a partial result', () => {
+  const page = createPage();
+  page.select.value = 'com.garena.game.codm';
+  page.buttons.find(button => button.dataset.action === 'diagnose').click();
+  assert.equal(page.calls[0].command, 'codm-mode diagnose com.garena.game.codm');
+  page.context[page.calls[0].callback](1, 'گرما: وضعیت نامشخص.', '');
+  assert.match(page.result.textContent, /گرما: وضعیت نامشخص/);
+  assert.match(page.result.textContent, /Exit: 1/);
+});

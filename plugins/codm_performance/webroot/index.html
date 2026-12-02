@@ -16,6 +16,8 @@ body{background:#111827;color:#f9fafb;font:16px sans-serif;line-height:1.7;margi
 <div><button data-action="status">وضعیت</button><button data-action="enable">فعال کردن عملکرد</button><button data-action="restore">بازگرداندن حالت قبلی</button><button data-action="launch">فعال‌سازی و اجرای بازی</button><button data-action="config">بررسی تنظیمات حالت بازی</button></div>
 <button data-action="session">اجرای بازی با بازگردانی خودکار</button>
 <button data-action="display">بررسی سقف نوسازی نمایشگر</button>
+<button data-action="diagnose">بررسی علت‌های افت فریم</button>
+<p>این بررسی فقط وضعیت گوشی را می‌خواند. یک بار پیش از بازی و یک بار بلافاصله پس از افت فریم آن را بزنید.</p>
 <p>عدد نمایشگر بر حسب هرتز است. برای سنجش FPS واقعی، هنگام بازی از شمارندهٔ فریم گوشی استفاده کنید.</p>
 <p>بازگردانی خودکار پس از پایان فرایند بازی تلاش می‌شود. خروج از صفحه ممکن است فرایند را نبندد؛ اگر نظارت متوقف شد یا گوشی کاربر را عوض کرد، دکمهٔ بازگرداندن دستی را بزنید.</p>
 <p>در صورت پشتیبانی گوشی، حالت عملکرد برای کل برنامهٔ کالاف درخواست می‌شود و به بتل رویال یا مولتی‌پلیر محدود نیست. پشتیبانی و پایداری ۱۲۰ FPS را باید در هر حالت جداگانه اندازه گرفت.</p>
@@ -28,7 +30,7 @@ const allowed = new Set(['com.activision.callofduty.shooter','com.garena.game.co
 let nextCallback = 0;
 function run(action) {
   const pkg = document.getElementById('package').value, result = document.getElementById('result');
-  if (action !== 'display' && (!allowed.has(pkg) || !['status','enable','restore','launch','config','session'].includes(action))) return;
+  if (action !== 'display' && (!allowed.has(pkg) || !['status','enable','restore','launch','config','session','diagnose'].includes(action))) return;
   if (!window.ksu || !ksu.exec) { result.textContent = 'این صفحه باید در AxManager باز شود.'; return; }
   const buttons = document.querySelectorAll('button');
   buttons.forEach(button => button.disabled = true);

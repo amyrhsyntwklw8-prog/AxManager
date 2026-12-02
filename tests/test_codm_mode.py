@@ -169,6 +169,53 @@ exit 1
         self.assertIn('could not be read', result.stdout)
         self.assertFalse(self.commands.exists())
 
+    def test_diagnose_reports_conditions_without_changing_settings(self):
+        self.write_command('settings', """#!/bin/sh
+[ "$*" = 'get global low_power' ] || { echo settings-write >> "$MOCK_COMMANDS"; exit 1; }
+echo 1
+""")
+        self.write_command('dumpsys', """#!/bin/sh
+case "$*" in
+  '-t 5 thermalservice')
+    printf '%s\\n' 'IsStatusOverride: false' 'Thermal Status: 3' 'HAL Ready: true'
+    echo 'private sensor detail' ;;
+  '-t 5 display') cat "$MOCK_DISPLAY_DUMP" ;;
+  *) exit 1 ;;
+esac
+""")
+        self.display_dump.write_text(
+            ' mBaseDisplayInfo=DisplayInfo{"Built-in", displayId 0, supportedModes [{id=1, fps=120.0}]}\n'
+        )
+        result = self.run_mode('diagnose')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn('حالت بازی اندروید: standard', result.stdout)
+        self.assertIn('ذخیرهٔ باتری: روشن', result.stdout)
+        self.assertIn('فشار گرمایی شدید', result.stdout)
+        self.assertIn('up to 120 Hz', result.stdout)
+        self.assertIn('FPS واقعی بازی را اندازه نمی‌گیرد', result.stdout)
+        self.assertNotIn('private sensor detail', result.stdout)
+        self.assertFalse(self.commands.exists())
+        self.assertFalse((self.root / 'codm_performance_state').exists())
+
+    def test_diagnose_does_not_treat_missing_or_overridden_data_as_normal(self):
+        self.write_command('settings', '#!/bin/sh\necho null\n')
+        self.write_command('dumpsys', """#!/bin/sh
+[ "$*" = '-t 5 thermalservice' ] || exit 1
+printf '%s\\n' "IsStatusOverride: ${MOCK_OVERRIDE:-true}" 'Thermal Status: 0' "HAL Ready: ${MOCK_READY:-true}"
+exit "${MOCK_THERMAL_EXIT:-0}"
+""")
+        for overrides in ({}, {'MOCK_OVERRIDE': 'false', 'MOCK_READY': 'false'},
+                          {'MOCK_OVERRIDE': 'false', 'MOCK_THERMAL_EXIT': '1'}):
+            with self.subTest(overrides=overrides):
+                self.env.update(overrides)
+                result = self.run_mode('diagnose')
+                self.assertEqual(result.returncode, 1)
+                self.assertIn('حالت بازی اندروید: standard', result.stdout)
+                self.assertIn('ذخیرهٔ باتری: وضعیت نامشخص', result.stdout)
+                self.assertIn('گرما: وضعیت نامشخص', result.stdout)
+                for key in overrides:
+                    del self.env[key]
+
     def test_status_reports_actual_execution_identity(self):
         for uid, label in [('0', 'root'), ('2000', 'Android shell; not root'), ('10342', 'not root or Android shell')]:
             with self.subTest(uid=uid):

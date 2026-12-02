@@ -95,6 +95,34 @@ read_modes() {
     case "$current" in standard|performance|battery|custom) ;; *) echo "Game mode information unavailable: $output"; return 1 ;; esac
 }
 
+report_power_saver() {
+    power_saver=$(settings get global low_power 2>/dev/null) || power_saver=
+    case "$power_saver" in
+        1) echo 'ذخیرهٔ باتری: روشن. برای مقایسهٔ فریم، یک بار با این گزینه خاموش بازی کن.' ;;
+        0) echo 'ذخیرهٔ باتری: خاموش.' ;;
+        *) echo 'ذخیرهٔ باتری: وضعیت نامشخص.'; return 1 ;;
+    esac
+}
+
+report_thermal() {
+    thermal_dump=$(dumpsys -t 5 thermalservice 2>/dev/null) || {
+        echo 'گرما: وضعیت نامشخص.'
+        return 1
+    }
+    status=$(printf '%s\n' "$thermal_dump" | LC_ALL=C awk '
+        /^[[:space:]]*IsStatusOverride: false[[:space:]]*$/ { override_off = 1 }
+        /^[[:space:]]*Thermal Status: [0-6][[:space:]]*$/ { level = $3 }
+        /^[[:space:]]*HAL Ready: true[[:space:]]*$/ { ready = 1 }
+        END { if (ready && override_off && level != "") print level }
+    ')
+    case "$status" in
+        0) echo 'گرما: اندروید فعلاً فشار گرمایی گزارش نکرده؛ پس از افت فریم دوباره بررسی کن.' ;;
+        1|2) printf 'گرما: فشار گرمایی گزارش شد (%s از ۶). کیفیت گرافیک را یک پله کمتر امتحان کن.\n' "$status" ;;
+        3|4|5|6) printf 'گرما: فشار گرمایی شدید یا بیشتر (%s از ۶). بازی را متوقف کن تا گوشی خنک شود.\n' "$status" ;;
+        *) echo 'گرما: وضعیت نامشخص.'; return 1 ;;
+    esac
+}
+
 operation=${1:-status}
 package=${2:-}
 if [ "$operation" = display ]; then
@@ -147,6 +175,20 @@ case "$operation" in
         }
         check_user || exit 1
         printf '%s\n' "$output"
+        ;;
+    diagnose)
+        incomplete=0
+        if read_modes "$package"; then
+            printf 'حالت بازی اندروید: %s\nحالت‌های موجود: %s\n' "$current" "$available"
+        else
+            incomplete=1
+        fi
+        check_user || exit 1
+        report_power_saver || incomplete=1
+        report_thermal || incomplete=1
+        report_display || incomplete=1
+        printf '%s\n' 'این گزارش، FPS واقعی بازی را اندازه نمی‌گیرد.'
+        exit "$incomplete"
         ;;
     launch|session)
         # Do not force-stop a running game or claim that an existing session was prepared.
@@ -295,5 +337,5 @@ case "$operation" in
             echo 'Previous mode restored.'
         fi
         ;;
-    *) echo 'Usage: codm-mode display or codm-mode status|config|enable|restore|launch|session [package]'; exit 1 ;;
+    *) echo 'Usage: codm-mode display or codm-mode status|config|diagnose|enable|restore|launch|session [package]'; exit 1 ;;
 esac
