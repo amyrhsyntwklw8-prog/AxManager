@@ -29,6 +29,7 @@
     <string name="activate_success">فعال‌سازی موفق بود</string>
     <string name="activation_server_timeout">دستور شروع اجرا شد، اما سرویس AxManager متصل نشد. گزارش بالا را بررسی کن.</string>
     <string name="activation_pairing_started">جفت‌سازی شروع شد؛ اعلان را دنبال کن و دوباره تلاش کن.</string>
+    <string name="activation_pairing_unavailable">اعلان جفت‌سازی باز نشد. اعلان‌های AxManager را فعال کن و در حالی که برنامه باز است دوباره تلاش کن.</string>
     <string name="codm_thermal_check">بررسی وضعیت گرمای گوشی</string>
     <string name="codm_thermal_none">وضعیت گرما: کاهش عملکرد گزارش نشده است.</string>
     <string name="codm_thermal_light">وضعیت گرما: کاهش عملکرد خفیف.</string>

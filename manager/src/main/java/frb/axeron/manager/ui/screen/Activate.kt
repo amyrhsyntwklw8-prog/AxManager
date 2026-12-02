@@ -493,6 +493,7 @@ fun WirelessDebuggingCard(activateViewModel: ActivateViewModel, runner: Activati
     val success = stringResource(R.string.activate_success)
     val timeout = stringResource(R.string.activation_server_timeout)
     val pairingStarted = stringResource(R.string.activation_pairing_started)
+    val pairingUnavailable = stringResource(R.string.activation_pairing_unavailable)
 
     /** One wireless attempt; from the Start button a failure falls back to pairing. */
     fun startWireless(pairOnFailure: Boolean) = runner.run(wirelessTitle) {
@@ -504,17 +505,18 @@ fun WirelessDebuggingCard(activateViewModel: ActivateViewModel, runner: Activati
                 }
 
                 is AdbStateInfo.Failed -> if (pairOnFailure) {
-                    ActivationLog.info("Not paired yet? Starting the pairing service — follow its notification")
-                    activateViewModel.startPairingService(context)
-                    // The attempt goes on in the notification, which starts the server itself:
-                    // its outcome is this one's, so wait for the server as long as it can pair.
-                    // Other methods aren't held back meanwhile.
-                    activateViewModel.setTryToActivate(false)
-                    activateViewModel.awaitServer(
-                        success,
-                        "${ai.message}\n$pairingStarted",
-                        AdbPairingService.LIFETIME_MS
-                    )
+                    if (!activateViewModel.startPairingService(context)) {
+                        ActivationStatus.Failed("${ai.message}\n$pairingUnavailable")
+                    } else {
+                        ActivationLog.info("Pairing notification requested — open it to enter the code")
+                        // The notification takes over and starts the server after pairing.
+                        activateViewModel.setTryToActivate(false)
+                        activateViewModel.awaitServer(
+                            success,
+                            "${ai.message}\n$pairingStarted",
+                            AdbPairingService.LIFETIME_MS
+                        )
+                    }
                 } else {
                     ActivationStatus.Failed(ai.message)
                 }

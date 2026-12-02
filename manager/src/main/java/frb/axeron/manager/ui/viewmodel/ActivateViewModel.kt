@@ -465,19 +465,31 @@ class ActivateViewModel : ViewModel() {
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
-    fun startPairingService(context: Context) {
-        viewModelScope.launch(Dispatchers.IO) {
-            if (!isNotificationEnabled) return@launch
-            setLaunchDevSettings(true)
-            val intent = AdbPairingService.startIntent(context)
+    suspend fun startPairingService(context: Context): Boolean = withContext(Dispatchers.Main.immediate) {
+        // The notification is where the user enters the pairing code. Check again in case its
+        // permission or channel changed while the wireless connection was being attempted.
+        isNotificationEnabled = checkNotificationEnabled(context)
+        if (!isNotificationEnabled) return@withContext false
+
+        val intent = AdbPairingService.startIntent(context)
+        val requested = runCatching {
             try {
                 context.startForegroundService(intent)
-            } catch (e: Throwable) {
+            } catch (e: IllegalStateException) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is ForegroundServiceStartNotAllowedException) {
                     context.startService(intent)
+                } else {
+                    throw e
                 }
             }
-        }
+        }.getOrElse {
+            ActivationLog.error("Couldn't start the pairing notification", it)
+            return@withContext false
+        } != null
+
+        if (requested) setLaunchDevSettings(true)
+        else ActivationLog.error("The pairing service could not be found")
+        requested
     }
 
     @RequiresApi(Build.VERSION_CODES.R)
