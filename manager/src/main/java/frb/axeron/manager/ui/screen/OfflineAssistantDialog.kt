@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Process
+import android.provider.DocumentsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -37,6 +38,7 @@ import frb.axeron.manager.ai.OfflineModelFile
 import frb.axeron.manager.ai.OfflineModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -57,6 +59,7 @@ internal fun OfflineAssistantDialog(onClose: () -> Unit) {
     val model = selected.fileIn(directory)
     var installed by remember(selected, directory) { mutableStateOf(selected.isInstalledIn(directory)) }
     var picking by rememberSaveable { mutableStateOf<String?>(null) }
+    var exporting by rememberSaveable { mutableStateOf<String?>(null) }
     var question by remember { mutableStateOf("") }
     var answer by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
@@ -112,6 +115,40 @@ internal fun OfflineAssistantDialog(onClose: () -> Unit) {
         }
     }
 
+    val exportModel = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gzip")) { uri ->
+        val requested = exporting
+        exporting = null
+        if (uri != null && requested == selection && !working && supported) {
+            working = true
+            status = "در حال ساخت کپی فشرده؛ این کار ممکن است چند دقیقه طول بکشد."
+            scope.launch {
+                var completed = false
+                try {
+                    withContext(Dispatchers.IO) {
+                        modelLock.withLock {
+                            context.contentResolver.openOutputStream(uri, "w")?.use { stream ->
+                                model.inputStream().use { input ->
+                                    OfflineModelFile.exportGzip(stream, input, { ensureActive() }, selected.bytes, selected.sha256)
+                                }
+                            } ?: throw java.io.IOException("Unable to write document")
+                        }
+                    }
+                    completed = true
+                    status = "کپی فشرده ذخیره شد. برای اجرا، آن را دوباره وارد کن تا فایل اصلی بازیابی و بررسی شود."
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    status = "ساخت کپی ناموفق بود؛ در صورت باقی ماندن فایل ناقص آن را پاک کن."
+                } finally {
+                    if (!completed) withContext(NonCancellable + Dispatchers.IO) {
+                        runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }
+                    }
+                    working = false
+                }
+            }
+        }
+    }
+
     AlertDialog(
         onDismissRequest = { if (!working) onClose() },
         title = { Text("دستیار آفلاین روی گوشی") },
@@ -127,7 +164,7 @@ internal fun OfflineAssistantDialog(onClose: () -> Unit) {
                     OfflineModel.entries.forEach { option ->
                         FilterChip(
                             selected = option == selected,
-                            enabled = !working && picking == null,
+                            enabled = !working && picking == null && exporting == null,
                             onClick = {
                                 if (selection != option.name) {
                                     selection = option.name
@@ -155,7 +192,7 @@ internal fun OfflineAssistantDialog(onClose: () -> Unit) {
                                 picking = null
                                 status = "انتخابگر فایل در دسترس نیست."
                             }
-                        }) { Text("انتخاب فایل مدل") }
+                        }) { Text("انتخاب فایل مدل یا کپی فشرده") }
                     } else {
                         OutlinedTextField(
                             value = question, onValueChange = { question = it.take(1000) },
@@ -210,7 +247,17 @@ internal fun OfflineAssistantDialog(onClose: () -> Unit) {
                                 }
                             }
                         }) { Text("پاسخ آفلاین") }
-                        TextButton(enabled = !working, onClick = {
+                        Text("کپی فشرده همان مدل را حفظ می‌کند؛ حجم ذخیره‌شده کم است و برای اجرا دوباره به فضای فایل اصلی نیاز داری.")
+                        TextButton(enabled = !working && exporting == null, onClick = {
+                            exporting = selected.name
+                            try {
+                                exportModel.launch(model.name + ".gz")
+                            } catch (_: ActivityNotFoundException) {
+                                exporting = null
+                                status = "انتخاب محل ذخیره در دسترس نیست."
+                            }
+                        }) { Text("ساخت کپی فشردهٔ مدل") }
+                        TextButton(enabled = !working && exporting == null, onClick = {
                             working = true
                             scope.launch {
                                 try {

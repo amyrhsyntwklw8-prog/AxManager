@@ -19,7 +19,15 @@ These thresholds are guards, not measurements of peak RAM or guarantees about pe
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:78fabd0d53e3bc05071358b8cda90cc2d008ccbcf9dce61b34676ba65ec1f85c -->
+
 Once imported, inference runs in the app process on ARM64 CPU and requires no connection or API key. Each request is independent. The offline panel accepts text prompts and returns text. Text and attachments sent through a configured online connection are a separate workflow.
+
+An installed model can be exported with **ساخت کپی فشردهٔ مدل**. Choose a destination in the Android file picker. To restore it, select the resulting gzip file with **انتخاب فایل مدل یا کپی فشرده**. The app checks the original model size and SHA-256 both when exporting and restoring. Failed exports may leave a partial file if the document provider cannot delete it. The restored model requires its full uncompressed disk space for inference, in addition to any retained compressed copy. On a host, gzip level 6 reduced the 2,497,280,256-byte Qwen3-4B file to 2,425,307,045 bytes; savings and speed on a phone can vary.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 ## Building and verifying
 
