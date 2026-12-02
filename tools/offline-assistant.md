@@ -29,7 +29,19 @@ An installed model can be exported with **ساخت کپی فشردهٔ مدل**.
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:e6cc201c5c778e3b21a0537db346d357cfef73105f14ee7dec46b52bbf62f108 -->
+
+## Split compressed model
+
+`bash tools/create-qwen3-parts.sh /path/to/Qwen3-4B-Q4_K_M.gguf /path/to/new-parts-directory` verifies the pinned publisher model, compresses it with gzip, splits the stream into 50 MiB numbered parts (the last can be smaller), and verifies the reconstructed SHA-256. It refuses an existing output directory. Splitting helps transfer individual files; the combined download remains around 2.43 GB.
+
+To import the parts on the phone, select Qwen3-4B in **مدل آفلاین روی گوشی**, choose **انتخاب همهٔ قسمت‌های مدل**, then select every `Qwen3-4B-Q4_K_M.gguf.gz.partNNN` file from one set at once. The app orders them, reconstructs and checks the original model. Keep the original names and provide enough storage for the complete 2.50 GB model in addition to the parts. A missing, corrupted or mixed set is rejected without replacing an installed model. The app executes the reconstructed model file; it does not infer directly from the fragments.
+
 ## Building and verifying
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Use the repository APK workflow. CMake fetches the pinned source archive at build time and verifies its SHA-256. The engine is bundled on ARM64; weights are imported separately.
 

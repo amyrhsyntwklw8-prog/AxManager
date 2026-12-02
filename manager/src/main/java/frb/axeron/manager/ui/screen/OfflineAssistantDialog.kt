@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Process
 import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +36,7 @@ import frb.axeron.manager.ai.OfflineInference
 import frb.axeron.manager.ai.ChatClient
 import frb.axeron.manager.ai.ConversationMemory
 import frb.axeron.manager.ai.OfflineModelFile
+import frb.axeron.manager.ai.OfflineModelParts
 import frb.axeron.manager.ai.OfflineModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -107,6 +109,45 @@ internal fun OfflineAssistantDialog(onClose: () -> Unit) {
                     throw e
                 } catch (_: Exception) {
                     status = "وارد کردن ناموفق بود. فایل رسمی Qwen را کامل دانلود کن و فضای خالی را بررسی کن."
+                } finally {
+                    installed = selected.isInstalledIn(directory)
+                    working = false
+                }
+            }
+        }
+    }
+
+    val importParts = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        val requested = picking
+        picking = null
+        if (uris.isNotEmpty() && requested == selection && !working && supported) {
+            working = true
+            status = "در حال بازسازی و بررسی همهٔ قسمت‌ها…"
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        modelLock.withLock {
+                            if (directory.usableSpace < selected.bytes + 16L * 1024 * 1024)
+                                throw java.io.IOException("فضای خالی کافی نیست.")
+                            val parts = uris.map { uri ->
+                                val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                                    if (cursor.moveToFirst()) cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) else null
+                                } ?: throw java.io.IOException("نام قسمت در دسترس نیست")
+                                name to uri
+                            }
+                            OfflineModelParts.open(parts) { uri ->
+                                context.contentResolver.openInputStream(uri) ?: throw java.io.IOException("خواندن قسمت ناموفق بود")
+                            }.use { stream ->
+                                OfflineModelFile.install(model, stream, { ensureActive() }, selected.bytes, selected.sha256)
+                            }
+                        }
+                    }
+                    installed = selected.isInstalledIn(directory)
+                    status = "مدل آماده است."
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    status = "بازسازی ناموفق بود. همهٔ قسمت‌های یک مدل را انتخاب کن و فضای خالی را بررسی کن."
                 } finally {
                     installed = selected.isInstalledIn(directory)
                     working = false
@@ -193,6 +234,16 @@ internal fun OfflineAssistantDialog(onClose: () -> Unit) {
                                 status = "انتخابگر فایل در دسترس نیست."
                             }
                         }) { Text("انتخاب فایل مدل یا کپی فشرده") }
+                        TextButton(enabled = !working && picking == null, onClick = {
+                            picking = selected.name
+                            try {
+                                importParts.launch(arrayOf("*/*"))
+                            } catch (_: ActivityNotFoundException) {
+                                picking = null
+                                status = "انتخابگر فایل در دسترس نیست."
+                            }
+                        }) { Text("انتخاب همهٔ قسمت‌های مدل") }
+                        Text("همهٔ فایل‌های شماره‌دار یک مدل را با هم انتخاب کن؛ بازسازی به فضای فایل کامل نیاز دارد.")
                     } else {
                         OutlinedTextField(
                             value = question, onValueChange = { question = it.take(1000) },
