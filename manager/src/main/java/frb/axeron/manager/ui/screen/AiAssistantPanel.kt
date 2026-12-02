@@ -1,6 +1,8 @@
 package frb.axeron.manager.ui.screen
 
 import android.util.AtomicFile
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -30,6 +32,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import frb.axeron.manager.ai.AssistantConnections
 import frb.axeron.manager.ai.ChatClient
+import frb.axeron.manager.ai.ChatImage
 import frb.axeron.manager.ai.ConversationMemory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -71,6 +74,28 @@ fun AiAssistantPanel() {
     var historyStorageAvailable by remember { mutableStateOf(false) }
     var historyWarning by remember { mutableStateOf("") }
     var showHistory by remember { mutableStateOf(false) }
+    var attachment by remember(profile) { mutableStateOf<ChatImage?>(null) }
+    var pickingFor by remember { mutableStateOf<ConversationMemory.Profile?>(null) }
+    val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val selectedFor = pickingFor
+        pickingFor = null
+        if (uri != null && !busy && selectedFor == profile && loadedProfile == profile) {
+            busy = true
+            attachment = null
+            scope.launch {
+                try {
+                    attachment = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use { ChatImage.read(it) }
+                            ?: error("Unable to read image")
+                    }
+                    result = ""
+                } catch (e: CancellationException) { throw e }
+                catch (_: Exception) {
+                    result = "عکس خوانده نشد. یک فایل JPEG یا PNG حداکثر ۴ مِبی‌بایت انتخاب کن."
+                } finally { busy = false }
+            }
+        }
+    }
 
     LaunchedEffect(profile) {
         loadedProfile = null
@@ -276,6 +301,23 @@ fun AiAssistantPanel() {
                     }) { Text("خطای نصب") }
                 }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(enabled = !busy && loadedProfile == profile, onClick = {
+                    pickingFor = profile
+                    try {
+                        pickImage.launch(arrayOf("image/jpeg", "image/png"))
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        pickingFor = null
+                        result = "انتخابگر فایل در دسترس نیست."
+                    }
+                }) { Text(if (attachment == null) "انتخاب عکس" else "تغییر عکس") }
+                if (attachment != null) {
+                    TextButton(enabled = !busy, onClick = { attachment = null }) { Text("برداشتن عکس") }
+                }
+            }
+            if (attachment != null) {
+                Text("عکس انتخاب شده است و فقط با «ارسال» به مدل همین اتصال فرستاده می‌شود. خود عکس در تاریخچه نمی‌ماند.")
+            }
             Button(enabled = !busy && loadedProfile == profile && question.isNotBlank(), onClick = {
                 val requestEndpoint = endpoint.trim()
                 val local = offline
@@ -284,14 +326,16 @@ fun AiAssistantPanel() {
                 val savedInstructions = instructions
                 val prompt = question
                 val previous = history.toList()
+                val selectedImage = attachment
                 val requestProfile = profile
                 val canSave = historyStorageAvailable
                 scope.launch {
                     busy = true
                     try {
                         val answer = withContext(Dispatchers.IO) {
-                            ChatClient.ask(requestEndpoint, local, selectedModel, key, savedInstructions, prompt, previous)
+                            ChatClient.ask(requestEndpoint, local, selectedModel, key, savedInstructions, prompt, previous, selectedImage)
                         }
+                        attachment = null
                         history.add(ChatClient.Turn("user", prompt))
                         history.add(ChatClient.Turn("assistant", answer))
                         while (history.size > ChatClient.MAX_HISTORY_MESSAGES ||

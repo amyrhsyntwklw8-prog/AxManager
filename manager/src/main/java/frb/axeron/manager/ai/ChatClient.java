@@ -100,6 +100,11 @@ public final class ChatClient {
 
     public static String ask(String endpoint, boolean offline, String model, String token,
                              String instructions, String question, List<Turn> history) throws IOException {
+        return ask(endpoint, offline, model, token, instructions, question, history, null);
+    }
+
+    public static String ask(String endpoint, boolean offline, String model, String token,
+                             String instructions, String question, List<Turn> history, ChatImage image) throws IOException {
         URI uri = validateEndpoint(endpoint, offline);
         if (model.trim().isEmpty() || question.trim().isEmpty()) {
             throw new IOException("Model and question are required");
@@ -119,7 +124,22 @@ public final class ChatClient {
             historyChars += turn.content.length();
             messages.add(message(turn.role, turn.content));
         }
-        messages.add(message("user", question));
+        JsonObject user = message("user", question);
+        if (image != null) {
+            JsonObject text = new JsonObject();
+            text.addProperty("type", "text");
+            text.addProperty("text", question);
+            JsonObject url = new JsonObject();
+            url.addProperty("url", image.dataUrl());
+            JsonObject attachment = new JsonObject();
+            attachment.addProperty("type", "image_url");
+            attachment.add("image_url", url);
+            JsonArray parts = new JsonArray();
+            parts.add(text);
+            parts.add(attachment);
+            user.add("content", parts);
+        }
+        messages.add(user);
         request.add("messages", messages);
         String json = request(uri, token, request.toString().getBytes(StandardCharsets.UTF_8));
         try {
