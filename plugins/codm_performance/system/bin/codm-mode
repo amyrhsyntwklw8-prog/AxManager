@@ -33,6 +33,26 @@ report_identity() {
     esac
 }
 
+# Read only the version fields; do not include the full package dump in diagnostics.
+report_version() {
+    check_user || return 1
+    if ! package_dump=$(dumpsys package "$1" 2>/dev/null); then
+        echo 'Game version: unavailable'
+        return 0
+    fi
+    check_user || return 1
+    version_name=$(printf '%s\n' "$package_dump" | sed -n 's/^[[:space:]]*versionName=\(.*\)$/\1/p' | head -n 1 | cut -c 1-120)
+    version_code=$(printf '%s\n' "$package_dump" | sed -n 's/^[[:space:]]*versionCode=\([0-9][0-9]*\).*/\1/p' | head -n 1)
+    [ -n "$version_name" ] || version_name=unavailable
+    [ -n "$version_code" ] || version_code=unavailable
+    printf 'Game version: %s (code: %s)\n' "$version_name" "$version_code"
+}
+
+report_device() {
+    printf 'Device: %s %s\n' "$(getprop ro.product.manufacturer)" "$(getprop ro.product.model)"
+    printf 'Android: %s\n' "$(getprop ro.build.version.release)"
+}
+
 read_modes() {
     check_user || return 1
     output=$(cmd game list-modes "$1" 2>&1) || { printf '%s\n' "$output"; return 1; }
@@ -46,13 +66,14 @@ operation=${1:-status}
 package=${2:-}
 if [ "$operation" = status ] && [ -z "$package" ]; then
     report_identity
-    echo "Device: $(getprop ro.product.manufacturer) $(getprop ro.product.model)"
-    echo "Android: $(getprop ro.build.version.release)"
+    report_device
     found=0
     failed=0
     for p in com.activision.callofduty.shooter com.garena.game.codm com.tencent.tmgp.kr.codm com.vng.codmvn; do
         if pm path --user "$user_id" "$p" >/dev/null 2>&1; then
             found=1
+            printf 'Package: %s\n' "$p"
+            report_version "$p" || { failed=1; continue; }
             if read_modes "$p"; then
                 printf '%s: current=%s available=%s\n' "$p" "$current" "$available"
             else
@@ -67,7 +88,14 @@ fi
 valid_package "$package" || { echo 'Select a supported Call of Duty Mobile package.'; exit 1; }
 pm path --user "$user_id" "$package" >/dev/null 2>&1 || { echo 'Package not installed for the current user.'; exit 1; }
 case "$operation" in
-    status) report_identity; read_modes "$package" || exit 1; printf 'Current: %s\nAvailable: %s\n' "$current" "$available" ;;
+    status)
+        report_identity
+        report_device
+        printf 'Package: %s\n' "$package"
+        report_version "$package" || exit 1
+        read_modes "$package" || exit 1
+        printf 'Current: %s\nAvailable: %s\n' "$current" "$available"
+        ;;
     config)
         read_modes "$package" || exit 1
         printf 'Current: %s\nAvailable: %s\n' "$current" "$available"

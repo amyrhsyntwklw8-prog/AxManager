@@ -34,6 +34,14 @@ case "$1" in ro.product.manufacturer) echo Samsung ;; ro.product.model) echo Tes
 [ "${MOCK_UID_FAIL:-0}" != 1 ] || exit 1
 echo "${MOCK_UID:-2000}"
 ''')
+        self.write_command('dumpsys', '''#!/bin/sh
+[ "$1" = package ] && [ "$2" = com.activision.callofduty.shooter ] || exit 1
+[ "${MOCK_DUMP_FAIL:-0}" != 1 ] || exit 1
+echo '  versionCode=321 minSdk=21 targetSdk=35'
+echo '  versionName=1.0.52'
+echo 'unrelated-private-package-data'
+[ "${MOCK_DUMP_SWITCH_USER:-0}" != 1 ] || echo 10 > "$MOCK_USERFILE"
+''')
         self.write_command('pidof', '''#!/bin/sh
 [ "${MOCK_RUNNING:-0}" = 1 ] || [ -f "$MOCK_STARTED" ] || { [ "${MOCK_RUNNING_AFTER:-0}" = 1 ] && [ "$(cat "$MOCK_MODE")" = performance ]; }
 ''')
@@ -138,6 +146,29 @@ exit 1
                 self.assertIn(f'Execution UID: {uid} ({label})', result.stdout)
         self.env['MOCK_UID_FAIL'] = '1'
         self.assertIn('Execution UID: unknown', self.run_mode('status').stdout)
+
+    def test_status_reports_game_version_without_full_package_dump(self):
+        result = self.run_mode('status')
+        self.assertEqual(result.returncode, 0)
+        self.assertIn('Game version: 1.0.52 (code: 321)', result.stdout)
+        self.assertIn('Device: Samsung TestDevice', result.stdout)
+        self.assertIn('Android: 16', result.stdout)
+        self.assertNotIn('unrelated-private-package-data', result.stdout)
+        self.assertFalse(self.commands.exists())
+
+    def test_status_still_works_when_game_version_cannot_be_read(self):
+        self.env['MOCK_DUMP_FAIL'] = '1'
+        result = self.run_mode('status')
+        self.assertEqual(result.returncode, 0)
+        self.assertIn('Game version: unavailable', result.stdout)
+        self.assertIn('Current: standard', result.stdout)
+
+    def test_status_detects_user_switch_during_package_query(self):
+        self.env['MOCK_DUMP_SWITCH_USER'] = '1'
+        result = self.run_mode('status')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Android user changed', result.stdout)
+        self.assertNotIn('Game version: 1.0.52', result.stdout)
 
     def test_config_reports_query_error_without_changing_mode(self):
         self.env['MOCK_CONFIG_FAIL'] = '1'
