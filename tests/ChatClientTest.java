@@ -52,6 +52,28 @@ public class ChatClientTest {
             exchange.sendResponseHeaders(302, -1);
             exchange.close();
         });
+        server.createContext("/v1/models", exchange -> {
+            try {
+                require(exchange.getRequestMethod().equals("GET"), "Catalog method is not GET");
+                require(exchange.getRequestBody().readAllBytes().length == 0, "Catalog request sent a body");
+                require(exchange.getRequestHeaders().getFirst("Authorization") == null, "Local request sent an API key");
+                byte[] response = "{\"data\":[{\"id\":\"qwen\"},{\"id\":\"qwen\"},{\"id\":1},{\"id\":\"gemma\"}]}".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, response.length);
+                exchange.getResponseBody().write(response);
+            } finally { exchange.close(); }
+        });
+        server.createContext("/broken/models", exchange -> {
+            try {
+                byte[] response = "{\"data\":{}}".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, response.length);
+                exchange.getResponseBody().write(response);
+            } finally { exchange.close(); }
+        });
+        server.createContext("/redirect/models", exchange -> {
+            exchange.getResponseHeaders().set("Location", "/v1/models");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
         server.createContext("/history", exchange -> {
             try {
                 JsonObject input = JsonParser.parseString(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8)).getAsJsonObject();
@@ -83,6 +105,12 @@ public class ChatClientTest {
         server.start();
         try {
             String base = "http://127.0.0.1:" + server.getAddress().getPort();
+            require(ChatClient.listModels(base + "/v1/chat/completions", true, "").equals(java.util.List.of("qwen", "gemma")), "Wrong catalog");
+            rejectCatalog(base + "/v1/chat/completions", false, "", "HTTPS");
+            rejectCatalog(base + "/custom", true, "", "ending in");
+            rejectCatalog(base + "/broken/chat/completions", true, "", "supported model list");
+            rejectCatalog(base + "/redirect/chat/completions", true, "", "HTTP 302");
+            rejectCatalog(base + "/v1/chat/completions", true, "abc\ninjected", "Invalid API key");
             require(ChatClient.ask(base + "/chat", true, "test-model", "", "فارسی جواب بده", "سلام").equals("درود"), "Wrong answer");
             var history = Arrays.asList(new ChatClient.Turn("user", "نام من چیست؟"), new ChatClient.Turn("assistant", "نمی‌دانم"));
             require(ChatClient.ask(base + "/history", true, "test-model", "", "فارسی جواب بده", "چرا؟", history).equals("چون نگفتید"), "Conversation response incorrect");
@@ -119,6 +147,16 @@ public class ChatClientTest {
         HttpsURLConnection.setDefaultSSLSocketFactory(tls.getSocketFactory());
         HttpsServer online = HttpsServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         online.setHttpsConfigurator(new HttpsConfigurator(tls));
+        online.createContext("/v1beta/openai/models", exchange -> {
+            try {
+                require(exchange.getRequestMethod().equals("GET"), "Wrong HTTPS catalog method");
+                require("Bearer test-token".equals(exchange.getRequestHeaders().getFirst("Authorization")), "Missing catalog API key");
+                require(exchange.getRequestBody().readAllBytes().length == 0, "HTTPS catalog sent a body");
+                byte[] response = "{\"data\":[{\"id\":\"gemini-test\"}]}".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, response.length);
+                exchange.getResponseBody().write(response);
+            } finally { exchange.close(); }
+        });
         online.createContext("/chat", exchange -> {
             try {
                 require("Bearer test-token".equals(exchange.getRequestHeaders().getFirst("Authorization")), "Missing API key");
@@ -131,7 +169,18 @@ public class ChatClientTest {
         try {
             String address = "https://127.0.0.1:" + online.getAddress().getPort() + "/chat";
             require(ChatClient.ask(address, false, "test-model", "test-token", "", "hello").equals("online"), "Online request failed");
+            String catalogAddress = "https://127.0.0.1:" + online.getAddress().getPort() + "/v1beta/openai/chat/completions";
+            require(ChatClient.listModels(catalogAddress, false, "test-token").equals(java.util.List.of("gemini-test")), "HTTPS catalog failed");
             System.out.println("Online HTTPS test passed");
         } finally { online.stop(0); }
+    }
+
+    private static void rejectCatalog(String endpoint, boolean offline, String key, String expected) throws IOException {
+        try {
+            ChatClient.listModels(endpoint, offline, key);
+            throw new AssertionError("Catalog accepted invalid connection");
+        } catch (IOException ex) {
+            require(ex.getMessage().contains(expected), "Unexpected catalog error: " + ex.getMessage());
+        }
     }
 }

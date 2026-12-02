@@ -5,7 +5,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.OutlinedTextField
@@ -57,7 +61,24 @@ fun AiAssistantPanel() {
     var question by remember { mutableStateOf("") }
     var result by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var modelChoices by remember { mutableStateOf<List<String>>(emptyList()) }
     val history = remember { mutableStateListOf<ChatClient.Turn>() }
+
+    fun selectModel(value: String) {
+        if (offline) localModel = value.take(AssistantConnections.MAX_MODEL_LENGTH)
+        else onlineModel = value.take(AssistantConnections.MAX_MODEL_LENGTH)
+        history.clear()
+        result = ""
+    }
+
+    fun updateOnlineEndpoint(value: String) {
+        if (value == onlineEndpoint) return
+        onlineEndpoint = value
+        onlineModel = ""
+        apiKey = ""
+        history.clear()
+        result = ""
+    }
 
     fun saveConnections(clear: Boolean) {
         val local = offline
@@ -98,6 +119,24 @@ fun AiAssistantPanel() {
         }
     }
 
+    if (modelChoices.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { modelChoices = emptyList() },
+            title = { Text("انتخاب مدل از سرویس") },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 320.dp)) {
+                    items(modelChoices, key = { it }) { name ->
+                        TextButton(onClick = {
+                            selectModel(name)
+                            modelChoices = emptyList()
+                        }, modifier = Modifier.fillMaxWidth()) { Text(name) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { modelChoices = emptyList() }) { Text("بستن") } }
+        )
+    }
+
     Card {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("دستیار هوش مصنوعی")
@@ -111,28 +150,30 @@ fun AiAssistantPanel() {
             }
             Text(if (offline) "یک سرور مدل سازگار باید روی گوشی در حال اجرا باشد."
                  else "نشانی HTTPS سرویس سازگار و در صورت نیاز کلید آن را وارد کنید.")
+            if (!offline) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(enabled = !busy, onClick = {
+                        updateOnlineEndpoint("https://api.openai.com/v1/chat/completions")
+                    }) { Text("OpenAI") }
+                    TextButton(enabled = !busy, onClick = {
+                        updateOnlineEndpoint("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions")
+                    }) { Text("Gemini") }
+                }
+            }
             OutlinedTextField(
                 value = endpoint,
                 onValueChange = {
                     val value = it.take(AssistantConnections.MAX_ENDPOINT_LENGTH)
                     if (value != endpoint) {
-                        if (offline) localEndpoint = value else {
-                            onlineEndpoint = value
-                            // Do not send a key entered for the previous address to a new host.
-                            apiKey = ""
-                        }
+                        if (offline) localEndpoint = value else updateOnlineEndpoint(value)
                     }
                     history.clear()
                     result = ""
                 }, enabled = !busy,
                 modifier = Modifier.fillMaxWidth(), label = { Text("نشانی کامل chat completions") }, singleLine = true
             )
-            OutlinedTextField(value = model, onValueChange = {
-                if (offline) localModel = it.take(AssistantConnections.MAX_MODEL_LENGTH)
-                else onlineModel = it.take(AssistantConnections.MAX_MODEL_LENGTH)
-                history.clear()
-                result = ""
-            }, enabled = !busy, modifier = Modifier.fillMaxWidth(),
+            OutlinedTextField(value = model, onValueChange = ::selectModel, enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
                 label = { Text("نام مدل") }, singleLine = true)
             if (!offline) {
                 OutlinedTextField(value = apiKey, onValueChange = {
@@ -142,6 +183,20 @@ fun AiAssistantPanel() {
                 }, enabled = !busy, modifier = Modifier.fillMaxWidth(),
                     label = { Text("کلید API (ذخیره نمی‌شود)") }, visualTransformation = PasswordVisualTransformation(), singleLine = true)
             }
+            TextButton(enabled = !busy && endpoint.isNotBlank(), onClick = {
+                val address = endpoint
+                val local = offline
+                val token = if (local) "" else apiKey.trim()
+                busy = true
+                scope.launch {
+                    try {
+                        modelChoices = withContext(Dispatchers.IO) { ChatClient.listModels(address, local, token) }
+                        result = ""
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { result = "دریافت مدل‌ها ناموفق بود: ${e.message ?: "خطای اتصال"}" }
+                    finally { busy = false }
+                }
+            }) { Text("دریافت فهرست مدل‌ها") }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 TextButton(enabled = !busy && endpoint.isNotBlank() && model.isNotBlank(),
                     onClick = { saveConnections(clear = false) }) { Text("ذخیره اتصال") }
