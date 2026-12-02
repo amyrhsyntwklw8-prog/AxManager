@@ -1,0 +1,142 @@
+import os
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+PLUGIN = ROOT / 'plugins/codm_performance'
+PACKAGE = 'com.activision.callofduty.shooter'
+
+
+class GameModeTest(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.plugin = self.root / 'plugin'
+        shutil.copytree(PLUGIN, self.plugin)
+        self.bin = self.root / 'bin'
+        self.bin.mkdir()
+        self.mode = self.root / 'mode'
+        self.mode.write_text('standard')
+        self.commands = self.root / 'commands'
+        self.write_command('pm', '''#!/bin/sh
+[ "$1" = path ] && [ "$2" = --user ] && [ "$4" = com.activision.callofduty.shooter ]
+''')
+        self.write_command('getprop', '''#!/bin/sh
+case "$1" in ro.product.manufacturer) echo Samsung ;; ro.product.model) echo TestDevice ;; ro.build.version.release) echo 16 ;; esac
+''')
+        self.write_command('pidof', '''#!/bin/sh
+[ "${MOCK_RUNNING:-0}" = 1 ] || { [ "${MOCK_RUNNING_AFTER:-0}" = 1 ] && [ "$(cat "$MOCK_MODE")" = performance ]; }
+''')
+        self.write_command('am', '''#!/bin/sh
+echo "launch $*" >> "$MOCK_COMMANDS"
+[ "${MOCK_AM_FAIL:-0}" != 1 ] || { echo 'Error: activity not started'; exit 0; }
+echo 'Starting: Intent'
+''')
+        self.write_command('cmd', '''#!/bin/sh
+if [ "$1 $2" = 'activity get-current-user' ]; then echo "${MOCK_USER:-0}"; exit 0; fi
+if [ "$1 $2" = 'game list-modes' ]; then
+  [ "${MOCK_LIST_FAIL:-0}" != 1 ] || { echo 'query failed'; exit 1; }
+  printf '%s current mode: %s, available game modes: [%s]\\n' "$3" "$(cat "$MOCK_MODE")" "$MOCK_AVAILABLE"
+  exit 0
+fi
+if [ "$1 $2" = 'game mode' ]; then
+  echo "$3 $4" >> "$MOCK_COMMANDS"
+  [ "${MOCK_SET_FAIL:-0}" != 1 ] || { echo 'set failed'; exit 1; }
+  printf '%s' "$3" > "$MOCK_MODE"
+  exit 0
+fi
+exit 1
+''')
+        self.env = dict(os.environ, PATH=f'{self.bin}:/usr/bin:/bin', MOCK_MODE=str(self.mode),
+                        AXERONDIR=str(self.root),
+                        MOCK_COMMANDS=str(self.commands), MOCK_AVAILABLE='standard,performance,battery,custom')
+
+    def write_command(self, name, body):
+        path = self.bin / name
+        path.write_text(body)
+        path.chmod(0o755)
+
+    def run_mode(self, action, package=PACKAGE):
+        return subprocess.run(['/bin/sh', str(self.plugin / 'system/bin/codm-mode'), action, package],
+                              env=self.env, text=True, capture_output=True)
+
+    def test_enable_idempotent_and_restore(self):
+        r = self.run_mode('enable')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(self.mode.read_text(), 'performance')
+        self.assertEqual((self.root / 'codm_performance_state/0' / (PACKAGE + '.mode')).read_text(), 'standard\n')
+        self.assertEqual(self.run_mode('enable').returncode, 0)
+        self.assertEqual(self.commands.read_text().count('performance'), 1)
+        self.assertEqual(self.run_mode('restore').returncode, 0)
+        self.assertEqual(self.mode.read_text(), 'standard')
+        self.assertFalse((self.root / 'codm_performance_state/0' / (PACKAGE + '.mode')).exists())
+
+    def test_unsupported_and_uninstalled_make_no_change(self):
+        self.env['MOCK_AVAILABLE'] = 'standard,battery'
+        self.assertNotEqual(self.run_mode('enable').returncode, 0)
+        self.assertFalse(self.commands.exists())
+        self.assertNotEqual(self.run_mode('enable', 'com.garena.game.codm').returncode, 0)
+        self.assertFalse(self.commands.exists())
+
+    def test_failure_keeps_saved_mode_and_external_change_is_not_overwritten(self):
+        self.env['MOCK_SET_FAIL'] = '1'
+        self.assertNotEqual(self.run_mode('enable').returncode, 0)
+        self.assertTrue((self.root / 'codm_performance_state/0' / (PACKAGE + '.mode')).exists())
+        del self.env['MOCK_SET_FAIL']
+        self.mode.write_text('battery')
+        self.assertNotEqual(self.run_mode('restore').returncode, 0)
+        self.assertEqual(self.mode.read_text(), 'battery')
+
+    def test_rejects_arbitrary_package_and_unknown_current_mode(self):
+        self.assertNotEqual(self.run_mode('enable', 'com.example;touch injected').returncode, 0)
+        self.mode.write_text('unknown')
+        self.assertNotEqual(self.run_mode('enable').returncode, 0)
+        self.assertFalse(self.commands.exists())
+
+    def test_saved_mode_is_separate_per_android_user(self):
+        self.assertEqual(self.run_mode('enable').returncode, 0)
+        self.env['MOCK_USER'] = '10'
+        self.assertNotEqual(self.run_mode('restore').returncode, 0)
+        self.assertEqual(self.mode.read_text(), 'performance')
+
+    def test_uninstall_restores_current_user(self):
+        self.assertEqual(self.run_mode('enable').returncode, 0)
+        result = subprocess.run(['/bin/sh', str(self.plugin / 'uninstall.sh')],
+                                env=self.env, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(self.mode.read_text(), 'standard')
+
+    def test_launch_only_after_performance_mode_is_confirmed(self):
+        result = self.run_mode('launch')
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        commands = self.commands.read_text().splitlines()
+        self.assertEqual(commands[0], f'performance {PACKAGE}')
+        self.assertEqual(commands[1], 'launch start --user 0 -a android.intent.action.MAIN '
+                         f'-c android.intent.category.LAUNCHER -p {PACKAGE}')
+
+    def test_launch_rejects_unsupported_mode_and_running_game(self):
+        self.env['MOCK_AVAILABLE'] = 'standard,battery'
+        self.assertNotEqual(self.run_mode('launch').returncode, 0)
+        self.assertFalse(self.commands.exists())
+        self.env['MOCK_AVAILABLE'] = 'standard,performance'
+        self.env['MOCK_RUNNING'] = '1'
+        self.assertNotEqual(self.run_mode('launch').returncode, 0)
+        self.assertFalse(self.commands.exists())
+
+    def test_launch_reports_activity_failure_and_race(self):
+        self.env['MOCK_AM_FAIL'] = '1'
+        self.assertNotEqual(self.run_mode('launch').returncode, 0)
+        self.assertEqual(self.mode.read_text(), 'performance')
+        self.assertEqual(self.run_mode('restore').returncode, 0)
+        self.commands.unlink()
+        self.env['MOCK_RUNNING_AFTER'] = '1'
+        self.assertNotEqual(self.run_mode('launch').returncode, 0)
+        self.assertNotIn('launch ', self.commands.read_text())
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -3,7 +3,7 @@ import android.content.Context
 import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
-object CopgAutoSetup {
+object CopgAutoSetup2 {
   private const val TAG = "CopgAuto"
   fun init(c: Context): String {
     val m = LinkedHashMap<String, Boolean>()

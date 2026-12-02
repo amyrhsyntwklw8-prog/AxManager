@@ -1,0 +1,86 @@
+#!/system/bin/sh
+# Operate only on known Call of Duty Mobile packages, using Android's game-mode service.
+set -u
+PLUGIN_DIR=${0%/system/bin/*}
+# Preserve recovery data across plugin removal or an interrupted reinstall.
+STATE_DIR="${AXERONDIR:-$PLUGIN_DIR}/codm_performance_state"
+
+valid_package() {
+    case "$1" in
+        com.activision.callofduty.shooter|com.garena.game.codm|com.tencent.tmgp.kr.codm|com.vng.codmvn) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+user_id=$(cmd activity get-current-user 2>/dev/null) || { echo 'Cannot determine the current Android user.'; exit 1; }
+case "$user_id" in ''|*[!0-9]*) echo 'Cannot determine the current Android user.'; exit 1 ;; esac
+
+read_modes() {
+    output=$(cmd game list-modes "$1" 2>&1) || { printf '%s\n' "$output"; return 1; }
+    current=$(printf '%s\n' "$output" | sed -n 's/.*current mode: \([^,]*\), available game modes: \[.*\].*/\1/p')
+    available=$(printf '%s\n' "$output" | sed -n 's/.*available game modes: \[\([^]]*\)\].*/\1/p' | tr -d ' ')
+    case "$current" in standard|performance|battery|custom) ;; *) echo "Game mode information unavailable: $output"; return 1 ;; esac
+}
+
+operation=${1:-status}
+package=${2:-}
+if [ "$operation" = status ] && [ -z "$package" ]; then
+    echo "Device: $(getprop ro.product.manufacturer) $(getprop ro.product.model)"
+    echo "Android: $(getprop ro.build.version.release)"
+    found=0
+    for p in com.activision.callofduty.shooter com.garena.game.codm com.tencent.tmgp.kr.codm com.vng.codmvn; do
+        if pm path --user "$user_id" "$p" >/dev/null 2>&1; then
+            found=1
+            if read_modes "$p"; then printf '%s: current=%s available=%s\n' "$p" "$current" "$available"; fi
+        fi
+    done
+    [ "$found" -eq 1 ] || echo 'No supported Call of Duty Mobile package found for the current user.'
+    exit 0
+fi
+
+valid_package "$package" || { echo 'Select a supported Call of Duty Mobile package.'; exit 1; }
+pm path --user "$user_id" "$package" >/dev/null 2>&1 || { echo 'Package not installed for the current user.'; exit 1; }
+case "$operation" in
+    status) read_modes "$package" || exit 1; printf 'Current: %s\nAvailable: %s\n' "$current" "$available" ;;
+    launch)
+        # Do not force-stop a running game or claim that an existing session was prepared.
+        command -v pidof >/dev/null 2>&1 || { echo 'Cannot check whether the game is running.'; exit 1; }
+        if pidof "$package" >/dev/null 2>&1; then echo 'Close the game before using this launch action.'; exit 1; fi
+        sh "$0" enable "$package" || { echo 'Game mode was not confirmed; game was not launched.'; exit 1; }
+        if pidof "$package" >/dev/null 2>&1; then echo 'Game started elsewhere; this launch was cancelled.'; exit 1; fi
+        result=$(am start --user "$user_id" -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -p "$package" 2>&1) || { printf '%s\n' "$result"; exit 1; }
+        printf '%s\n' "$result"
+        case "$result" in *Error:*|*Exception*) echo 'Android did not launch the game.'; exit 1 ;; esac
+        echo 'Launch requested after confirming performance mode.'
+        ;;
+    enable|restore)
+        mkdir -p "$STATE_DIR/$user_id" || { echo 'Cannot create state directory.'; exit 1; }
+        lock="$STATE_DIR/$user_id/$package.lock"
+        mkdir "$lock" 2>/dev/null || { echo 'Another operation is in progress.'; exit 1; }
+        trap 'rmdir "$lock" 2>/dev/null' EXIT HUP INT TERM
+        backup="$STATE_DIR/$user_id/$package.mode"
+        read_modes "$package" || exit 1
+        if [ "$operation" = enable ]; then
+            case ",$available," in *,performance,*) ;; *) echo 'Performance mode is not available for this game.'; exit 1 ;; esac
+            if [ "$current" = performance ]; then echo 'Performance mode is already active.'; exit 0; fi
+            if [ -f "$backup" ]; then echo 'A previous mode is saved; restore it before applying again.'; exit 1; fi
+            (umask 077; printf '%s\n' "$current" > "$backup") || { echo 'Cannot save previous game mode.'; exit 1; }
+            if ! cmd game mode performance "$package"; then echo 'Failed to set performance mode; the saved mode is retained.'; exit 1; fi
+            read_modes "$package" || { echo 'Mode could not be verified; the saved mode is retained.'; exit 1; }
+            [ "$current" = performance ] || { echo 'Performance mode was not confirmed; the saved mode is retained.'; exit 1; }
+            echo 'Performance mode confirmed. Previous mode saved for restoration.'
+        else
+            [ -f "$backup" ] || { echo 'No previous mode was saved by this plugin.'; exit 1; }
+            previous=$(cat "$backup")
+            case "$previous" in standard|battery|custom) ;; *) echo 'Saved mode is invalid; no change made.'; exit 1 ;; esac
+            if [ "$current" = "$previous" ]; then rm "$backup"; echo 'Previous mode is already active.'; exit 0; fi
+            [ "$current" = performance ] || { echo 'Game mode changed elsewhere; no change made.'; exit 1; }
+            if ! cmd game mode "$previous" "$package"; then echo 'Failed to restore mode; the saved mode is retained.'; exit 1; fi
+            read_modes "$package" || { echo 'Restoration could not be verified; the saved mode is retained.'; exit 1; }
+            [ "$current" = "$previous" ] || { echo 'Restored mode was not confirmed; the saved mode is retained.'; exit 1; }
+            rm "$backup" || { echo 'Mode restored but saved state could not be removed.'; exit 1; }
+            echo 'Previous mode restored.'
+        fi
+        ;;
+    *) echo 'Usage: codm-mode status|enable|restore|launch [package]'; exit 1 ;;
+esac

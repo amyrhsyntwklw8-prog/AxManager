@@ -18,9 +18,10 @@ import com.ramcosta.composedestinations.annotation.RootGraph
 import com.ramcosta.composedestinations.navigation.DestinationsNavigator
 import frb.axeron.api.AxeronCommandSession
 import frb.axeron.manager.ui.component.AxTopAppBar
-import kotlinx.coroutines.Dispatchers
+import frb.axeron.manager.ui.util.shellQuote
+import frb.axeron.manager.ui.util.editorCommand
+import frb.axeron.manager.ui.util.SessionCommandDispatcher
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.ServerSocket
 
@@ -44,65 +45,66 @@ fun VscodeSimScreen(navigator: DestinationsNavigator) {
     var code by remember { mutableStateOf("echo hello from sim\nid\ngetprop ro.product.model") }
     var out by remember { mutableStateOf("آماده... اول ⚡ را بزن") }
     var lang by remember { mutableStateOf("sh") }
-    var sysMode by remember { mutableStateOf(false) } // false=داخل شبیه‌ساز امن، true=روی سیستم
+    var sysMode by remember { mutableStateOf(false) } // Workspace mode changes the working directory, not privileges.
     var portTxt by remember { mutableStateOf("8080") }
     var pathTxt by remember { mutableStateOf("") }
     var fa by remember { mutableStateOf(true) }
     var aiQ by remember { mutableStateOf("") }
+    var terminalInput by remember { mutableStateOf("") }
 
     val simDir = remember { File(ctx.filesDir, "sim/workspace").apply { mkdirs() }.absolutePath + "/" + "www".let { File(ctx.filesDir, "sim/workspace/www").apply { mkdirs() }; "" } }
     // sim root:
     val simRoot = remember { File(ctx.filesDir, "sim/workspace").absolutePath }
 
-    val session = remember {
-        AxeronCommandSession().apply {
-            setResultListener(object : AxeronCommandSession.ResultListener {
-                override fun output(o: CharSequence?) { o?.let { out += "\n$it" } }
-                override fun onError(e: CharSequence?) { e?.let { out += "\nERR:$it" } }
-            })
-            setProcessListener(object : AxeronCommandSession.ProcessListener {
-                override fun onProcessCreated(pid: Int, command: String) { out += "\n[start] pid=$pid" }
-                override fun onProcessRunning(input: String) {}
-                override fun onProcessBackground(pids: IntArray) { out += "\n[bg] ${pids.joinToString()} " }
-                override fun onProcessFinished(exitCode: Int, lastOutput: String) { out += "\n[exit] $exitCode" }
-            })
-        }
+    val (session, dispatcher) = remember {
+        val shell = AxeronCommandSession()
+        val dispatch = SessionCommandDispatcher { shell.runCommand(it, true) }
+        shell.setResultListener(object : AxeronCommandSession.ResultListener {
+            override fun output(o: CharSequence?) { o?.let { out += "\n$it" } }
+            override fun onError(e: CharSequence?) {
+                e?.let {
+                    if (it.toString().startsWith("Failed to start process:")) dispatch.complete()
+                    out += "\nERR:$it"
+                }
+            }
+        })
+        shell.setProcessListener(object : AxeronCommandSession.ProcessListener {
+            override fun onProcessCreated(pid: Int, command: String) { out += "\n[start] pid=$pid" }
+            override fun onProcessRunning(input: String) {}
+            override fun onProcessBackground(pids: IntArray) { out += "\n[bg] ${pids.joinToString()} " }
+            override fun onProcessFinished(exitCode: Int, lastOutput: String) {
+                dispatch.complete()
+                out += "\n[exit] $exitCode"
+            }
+        })
+        shell to dispatch
     }
 
-    fun runServerCmd(raw: String) {
+    fun startSession(command: String): Boolean = try {
+        if (dispatcher.start(command)) true else {
+            out += "\nیک فرمان هنوز در حال اجراست؛ پس از پایان دوباره تلاش کنید."
+            false
+        }
+    } catch (e: Exception) {
+        out += "\nERR: ${e.message ?: "شروع فرمان ناموفق بود"}"
+        false
+    }
+
+    fun runServerCmd(raw: String, display: String = raw) {
         val block = if (!sysMode) isDangerSim(raw) else null
-        if (block != null) { out = "⛔ در شبیه‌ساز بسته شد: $block"; return }
-        val full = if (sysMode) raw else "mkdir -p '$simRoot' '$simRoot/www' && cd '$simRoot' && timeout 20s sh -c \"$raw\" 2>&1"
-        out = "$ " + (if (sysMode) "[SYSTEM] " else "[SIM] ") + raw + "\n"
-        session.runCommand(full, true)
+        if (block != null) { out = "⛔ در فضای کار بسته شد: $block"; return }
+        val root = shellQuote(simRoot)
+        val www = shellQuote("$simRoot/www")
+        val full = if (sysMode) raw else "mkdir -p $root $www && cd $root && timeout 20s sh -c ${shellQuote(raw)} 2>&1"
+        if (startSession(full)) {
+            out = "$ " + (if (sysMode) "[SYSTEM] " else "[WORKSPACE] ") + display + "\n"
+        }
     }
 
     fun runEditor() {
-        val b64 = Base64.encodeToString(code.toByteArray(), Base64.NO_WRAP)
-        val ext = mapOf("sh" to "main.sh", "py" to "main.py", "html" to "index.html", "c" to "main.c", "cpp" to "main.cpp", "java" to "Main.java")[lang] ?: "main.txt"
-        val fp = "$simRoot/$ext"
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                // ذخیره فایل با base64 تا فارسی و علائم خراب نشود
-                File(fp).parentFile?.mkdirs()
-            }
-            // ذخیره از طریق سرور تا permission درست باشد
-            out = "save $fp\n"
-            session.runCommand("echo '$b64' | base64 -d > '$fp' && chmod 644 '$fp' && ls -lh '$fp' 2>&1", true)
-        }
-        // اجرا بعد از 800ms
-        scope.launch {
-            kotlinx.coroutines.delay(900)
-            val cmd = when (lang) {
-                "sh" -> if (sysMode) "sh '$fp' 2>&1" else "cd '$simRoot' && timeout 20s sh './$ext' 2>&1"
-                "py" -> if (sysMode) "python3 '$fp' 2>&1" else "cd '$simRoot' && timeout 20s python3 './$ext' 2>&1"
-                "html" -> { out += "\nHTML ذخیره شد، پیش‌نمایش در WebView جدا باز می‌شود: $fp"; return@launch }
-                "c", "cpp" -> { out = "فایل ذخیره شد:$fp\nکامپایلر را تست کن: which clang tcc gcc"; session.runCommand("which clang tcc gcc busybox 2>&1", true); return@launch }
-                "java" -> { out = "فایل ذخیره شد:$fp\nجاوا روی گوشی مستقیم اجرا نمی‌شود، Termux + ecj لازم است"; return@launch }
-                else -> "sh '$fp' 2>&1"
-            }
-            runServerCmd(cmd)
-        }
+        val b64 = Base64.encodeToString(code.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+        val plan = editorCommand(simRoot, lang, b64)
+        runServerCmd(plan.command, "save and run ${plan.path}")
     }
 
     Scaffold(topBar = {
@@ -130,6 +132,7 @@ fun VscodeSimScreen(navigator: DestinationsNavigator) {
                     Text(if (fa) " سیستم" else " sys")
                 }
             }
+            Text(if (fa) "فضای کار فقط پوشه اجرا را عوض می‌کند؛ دستورها با مجوز سرور اجرا می‌شوند." else "Workspace mode changes the working directory; commands use server privileges.")
             TextField(value = code, onValueChange = { code = it }, modifier = Modifier.fillMaxWidth().height(220.dp), label = { Text("code") })
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { runEditor() }) { Text("▶ اجرا") }
@@ -149,24 +152,25 @@ fun VscodeSimScreen(navigator: DestinationsNavigator) {
                         val p = portTxt.ifBlank { "8080" }
                         if (p == "5555") { out = "⛔ 5555 مال TCP خود AxManager است، 8080 بگذار"; return@Button }
                         out = "[LOCAL $p] starting...\n"
-                        session.runCommand("mkdir -p '$simRoot/www' && echo '<h1>SIM OK $p</h1>' > '$simRoot/www/index.html' && cd '$simRoot/www' && (which python3 >/dev/null 2>&1 && nohup python3 -m http.server $p >/dev/null 2>&1 & || busybox httpd -p $p -h . 2>&1 &) ; sleep 1; curl -I 127.0.0.1:$p 2>&1 | head -n 20", true)
+                        startSession("mkdir -p '$simRoot/www' && echo '<h1>SIM OK $p</h1>' > '$simRoot/www/index.html' && cd '$simRoot/www' && (which python3 >/dev/null 2>&1 && nohup python3 -m http.server $p >/dev/null 2>&1 & || busybox httpd -p $p -h . 2>&1 &) ; sleep 1; curl -I 127.0.0.1:$p 2>&1 | head -n 20")
                     }) { Text(if (fa) "روشن" else "ON") }
                     FilledTonalButton(onClick = {
                         val p = portTxt.ifBlank { "8080" }
-                        session.runCommand("pkill -f 'http.server $p' 2>&1; fuser -k $p/tcp 2>&1; echo stopped:$p", true)
+                        startSession("pkill -f 'http.server $p' 2>&1; fuser -k $p/tcp 2>&1; echo stopped:$p")
                     }) { Text("OFF") }
                 }
                 Text("تست: curl -I 127.0.0.1:$portTxt", style = MaterialTheme.typography.bodySmall)
             }}
             TextField(value = pathTxt, onValueChange = { pathTxt = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (fa) "مسیر فایل /sdcard/Download یا $simRoot" else "path") })
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                FilledTonalButton(onClick = { runServerCmd("ls -lh '${if (pathTxt.isBlank()) simRoot else pathTxt}' 2>&1") }) { Text("📁") }
-                FilledTonalButton(onClick = { if (pathTxt.isNotBlank()) runServerCmd("cat '$pathTxt' 2>&1 | head -n 200") }) { Text(if (fa) "باز" else "open") }
+                FilledTonalButton(onClick = { runServerCmd("ls -lh -- ${shellQuote(if (pathTxt.isBlank()) simRoot else pathTxt)} 2>&1") }) { Text("📁") }
+                FilledTonalButton(onClick = { if (pathTxt.isNotBlank()) runServerCmd("cat -- ${shellQuote(pathTxt)} 2>&1 | head -n 200") }) { Text(if (fa) "باز" else "open") }
                 FilledTonalButton(onClick = {
                     val p = portTxt.ifBlank { "8080" }
                     runServerCmd("ss -tln 2>&1 || netstat -tln 2>&1")
                 }) { Text("ports") }
             }
+            AiAssistantPanel()
             TextField(value = aiQ, onValueChange = { aiQ = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (fa) "از دستیار بپرس: باتری را نشان بده" else "ask: show battery") })
             Button(onClick = {
                 val q = aiQ
@@ -179,11 +183,23 @@ fun VscodeSimScreen(navigator: DestinationsNavigator) {
                 }
                 out = "🤖 $q\n> $sug\n"
                 runServerCmd(sug)
-            }) { Text("دستیار") }
+            }) { Text("دستورات ساده") }
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                 Text(out, Modifier.padding(8.dp), style = MaterialTheme.typography.bodySmall)
             }
-            TextField(value = "", onValueChange = { if (it.endsWith("\n")) { runServerCmd(it.trim()); } }, label = { Text("terminal: ls -la | id") }, modifier = Modifier.fillMaxWidth())
+            TextField(value = terminalInput, onValueChange = { value ->
+                if (value.endsWith("\n")) {
+                    terminalInput = ""
+                    val input = value.trimEnd('\n', '\r')
+                    val blocked = if (!sysMode) isDangerSim(input) else null
+                    if (blocked != null) out += "\n⛔ $blocked"
+                    else try {
+                        if (!dispatcher.input(input)) runServerCmd(input)
+                    } catch (e: Exception) {
+                        out += "\nERR: ${e.message ?: "ارسال ورودی ناموفق بود"}"
+                    }
+                } else terminalInput = value
+            }, label = { Text("terminal: ls -la | id") }, modifier = Modifier.fillMaxWidth())
             Spacer(Modifier.height(40.dp))
         }
     }

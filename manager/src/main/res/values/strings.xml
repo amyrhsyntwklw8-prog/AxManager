@@ -797,4 +797,15 @@
     <string name="type_exit">Type Exit</string>
     <string name="volume_up">Volume UP</string>
     <string name="volume_down">Volume DOWN</string>
+    <string name="codm_game_mode_open">Open COD Mobile Game Mode</string>
+    <string name="codm_game_mode_manage">Manage COD Mobile Game Mode plugin</string>
+    <string name="codm_thermal_check">Check device thermal status</string>
+    <string name="codm_thermal_none">Thermal status: no throttling reported.</string>
+    <string name="codm_thermal_light">Thermal status: light throttling.</string>
+    <string name="codm_thermal_moderate">Thermal status: moderate throttling.</string>
+    <string name="codm_thermal_severe">Thermal status: severe throttling.</string>
+    <string name="codm_thermal_critical">Thermal status: critical.</string>
+    <string name="codm_thermal_emergency">Thermal status: emergency.</string>
+    <string name="codm_thermal_shutdown">Thermal status: shutdown requested.</string>
+    <string name="codm_thermal_unavailable">Thermal status is unavailable on this device.</string>
 </resources>

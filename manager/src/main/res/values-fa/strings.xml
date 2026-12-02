@@ -1,0 +1,11 @@
+<resources>
+    <string name="codm_thermal_check">بررسی وضعیت گرمای گوشی</string>
+    <string name="codm_thermal_none">وضعیت گرما: کاهش عملکرد گزارش نشده است.</string>
+    <string name="codm_thermal_light">وضعیت گرما: کاهش عملکرد خفیف.</string>
+    <string name="codm_thermal_moderate">وضعیت گرما: کاهش عملکرد متوسط.</string>
+    <string name="codm_thermal_severe">وضعیت گرما: کاهش عملکرد شدید.</string>
+    <string name="codm_thermal_critical">وضعیت گرما: بحرانی.</string>
+    <string name="codm_thermal_emergency">وضعیت گرما: اضطراری.</string>
+    <string name="codm_thermal_shutdown">وضعیت گرما: درخواست خاموش شدن.</string>
+    <string name="codm_thermal_unavailable">وضعیت گرما در این گوشی در دسترس نیست.</string>
+</resources>

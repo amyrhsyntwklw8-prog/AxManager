@@ -101,6 +101,7 @@ import frb.axeron.manager.ui.viewmodel.AppsViewModel
 import frb.axeron.manager.ui.viewmodel.PluginViewModel
 import frb.axeron.manager.ui.viewmodel.PrivilegeViewModel
 import frb.axeron.manager.ui.viewmodel.SettingsViewModel
+import frb.axeron.manager.ui.viewmodel.LocalViewModelGlobal
 import frb.axeron.manager.ui.viewmodel.ViewModelGlobal
 import frb.axeron.server.PluginInstaller
 import kotlinx.coroutines.delay
@@ -261,6 +262,7 @@ class AxActivity : ComponentActivity() {
                     LocalSnackbarHost provides snackBarHostState,
                     LocalFloatingBarInset provides if (showBottomBar) bottomBarHeight else 0.dp,
                     LocalFloatingBarFabHost provides fabHost,
+                    LocalViewModelGlobal provides viewModelGlobal,
                 ) {
                     DestinationsNavHost(
                         modifier = Modifier.padding(innerPadding),

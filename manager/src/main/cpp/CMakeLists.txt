@@ -14,6 +14,8 @@ add_library(net_turbo SHARED NetTurbo.cpp)
 
 add_library(gfx_turbo SHARED GfxTurbo.cpp)
 
+add_library(codm_assist SHARED CodmAssist.cpp)
+
 target_link_libraries(emu_speed log android)
 
 target_link_libraries(ram_boost log android)
@@ -25,3 +27,5 @@ target_link_libraries(io_turbo log android)
 target_link_libraries(net_turbo log android)
 
 target_link_libraries(gfx_turbo log android)
+
+target_link_libraries(codm_assist dl)
