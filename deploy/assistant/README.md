@@ -6,7 +6,7 @@
 
 ## ۱. ساخت موتور و آماده کردن مدل
 
-پیش‌نیازها: Ubuntu با systemd، کامپایلر C/C++، CMake، curl، tar، coreutils، openssl، Python 3 و Nginx. برای CUDA، درایور و ابزار ساخت CUDA سازگار با GPU نیز لازم است. از ریشهٔ مخزن:
+پیش‌نیازها: Ubuntu با systemd، کامپایلر C/C++، CMake، curl، tar، coreutils، util-linux، openssl، Python 3 و Nginx. برای CUDA، درایور و ابزار ساخت CUDA سازگار با GPU نیز لازم است. از ریشهٔ مخزن:
 
 ```bash
 bash deploy/assistant/prepare.sh ./assistant-build cpu
@@ -14,25 +14,21 @@ bash deploy/assistant/prepare.sh ./assistant-build cpu
 # bash deploy/assistant/prepare.sh ./assistant-build-cuda cuda
 ```
 
-اسکریپت هش SHA-256 سورس موتور و فایل مدل را بررسی می‌کند. اگر نسخهٔ سالم مدل را از قبل داری، آن را با نام `Qwen3-4B-Q4_K_M.gguf` در پوشهٔ خروجی بگذار تا دوباره دانلود نشود. برای نصب، از مسیر فایل‌های خروجی همان ساخت استفاده کن:
-
-```bash
-sudo install -d -m 0755 /opt/axmanager-assistant
-sudo install -m 0755 deploy/assistant/serve.sh assistant-build/llama-server /opt/axmanager-assistant/
-sudo install -m 0644 assistant-build/Qwen3-4B-Q4_K_M.gguf /opt/axmanager-assistant/
-sudo install -d -m 0700 /etc/axmanager-assistant
-sudo sh -c 'umask 077; set -C; openssl rand -hex 32 > /etc/axmanager-assistant/api-key'
-sudo install -m 0644 deploy/assistant/axmanager-assistant.service /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now axmanager-assistant
-curl --fail http://127.0.0.1:8081/health
-```
-
-فرمان ساخت کلید از بازنویسی فایل موجود جلوگیری می‌کند. کلید را از مسیر امن به گوشی منتقل کن. برای اجرای نسخهٔ CUDA به‌جای CPU، در `/etc/axmanager-assistant/inference.env` مقدار `AX_INFERENCE_GPU_LAYERS=all` را بگذار و سرویس را راه‌اندازی مجدد کن. تنظیم `AX_INFERENCE_THREADS` اختیاری است. اگر سرویس به GPU دسترسی ندارد، دسترسی فرایند سرویس را مطابق میزبان تنظیم کن.
+اسکریپت هش SHA-256 سورس موتور و فایل مدل را بررسی می‌کند. اگر نسخهٔ سالم مدل را از قبل داری، آن را با نام `Qwen3-4B-Q4_K_M.gguf` در پوشهٔ خروجی بگذار تا دوباره دانلود نشود.
 
 ## ۲. HTTPS و اتصال گوشی
 
-پس از ساخت DNS و دریافت گواهی عمومی، در یک کپی از `nginx.conf` دامنهٔ نمونه و مسیر گواهی را جایگزین کن. آن را در `/etc/nginx/conf.d/axmanager-assistant.conf` نصب کن، سپس با `sudo nginx -t` بررسی و با `sudo systemctl reload nginx` بارگذاری کن. برای سرویس HTTPS فقط پورت ۴۴۳ را عمومی کن. موتور روی `127.0.0.1:8081` می‌ماند. پس از تمدید گواهی، Nginx را دوباره بارگذاری کن.
+دامنه را به IP میزبان وصل کن و گواهی عمومی را در مسیر استاندارد `/etc/letsencrypt/live/نام-دامنه/` آماده کن. دو فایل `fullchain.pem` و `privkey.pem` لازم است. روی میزبان با systemd و Nginx، با جایگزین کردن نام دامنهٔ نمونه، نصب را اجرا کن:
+
+```bash
+sudo bash deploy/assistant/install.sh ./assistant-build ai.your-domain.net
+```
+
+اسکریپت هش مدل را بررسی می‌کند، یک کلید خصوصی می‌سازد، فایل‌های سرویس و Nginx را نصب می‌کند و بعد از بررسی تنظیمات HTTPS، سرویس را برای شروع خودکار فعال می‌کند. کلید معتبرِ موجود حفظ می‌شود؛ اگر فایل استقرار موجود محتوای دیگری دارد، نصب متوقف می‌شود تا آن فایل را بررسی کنی. گزینهٔ `--stage مسیر-جدید` درست قبل از نام پوشهٔ ساخت، فقط فایل‌ها را در پوشه‌ای جدید آماده می‌کند و سرویسی اجرا نمی‌کند. این پوشه شامل کلید است و نباید منتشر شود.
+
+برای نسخهٔ CUDA، پیش از نصب، پوشهٔ `/etc/axmanager-assistant` را با `sudo install -d -m 0700 /etc/axmanager-assistant` بساز. در `/etc/axmanager-assistant/inference.env` مقدار `AX_INFERENCE_GPU_LAYERS=all` را بگذار و به‌جای `assistant-build` مسیر ساخت CUDA را بده. تنظیم `AX_INFERENCE_THREADS` اختیاری است. اگر سرویس به GPU دسترسی ندارد، دسترسی فرایند را مطابق میزبان تنظیم کن.
+
+فقط پورت ۴۴۳ سرویس را عمومی کن؛ موتور روی `127.0.0.1:8081` می‌ماند. پس از تمدید گواهی، Nginx را دوباره بارگذاری کن. کلید `/etc/axmanager-assistant/api-key` را از مسیری امن به گوشی منتقل کن.
 
 در AxManager، **VSCode ← دستیار هوش مصنوعی ← سرویس آنلاین** را باز کن. نشانی را به صورت `https://نام-دامنه/v1/chat/completions`، نام مدل را `qwen3-4b` و کلید API را در برنامه وارد کن. گزینهٔ **دریافت فهرست مدل‌ها** باید مدل را نشان بدهد. نوشته یا پیوست انتخاب‌شده فقط هنگام ارسال به سرویس می‌رود. این پایلوت برای گفت‌وگوی متنی است. اگر خطای طول ورودی گرفتی، پرسش را کوتاه‌تر کن یا تاریخچهٔ همین اتصال را پاک کن.
 
