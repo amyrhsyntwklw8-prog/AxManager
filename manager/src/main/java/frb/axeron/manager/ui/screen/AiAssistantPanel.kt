@@ -75,6 +75,8 @@ fun AiAssistantPanel() {
     var historyStorageAvailable by remember { mutableStateOf(false) }
     var historyWarning by remember { mutableStateOf("") }
     var showHistory by remember { mutableStateOf(false) }
+    var showOnDevice by remember { mutableStateOf(false) }
+    if (showOnDevice) OfflineAssistantDialog { showOnDevice = false }
     var attachment by remember(profile) { mutableStateOf<ChatImage?>(null) }
     var textAttachment by remember(profile) { mutableStateOf<ChatTextFile?>(null) }
     var pickingTextFor by remember { mutableStateOf<ConversationMemory.Profile?>(null) }
@@ -226,6 +228,7 @@ fun AiAssistantPanel() {
 
     Card {
         Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(enabled = !busy, onClick = { showOnDevice = true }) { Text("مدل آفلاین روی گوشی") }
             Text("دستیار هوش مصنوعی")
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Switch(checked = offline, enabled = !busy, onCheckedChange = {

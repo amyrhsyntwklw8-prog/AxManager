@@ -29,3 +29,7 @@ target_link_libraries(net_turbo log android)
 target_link_libraries(gfx_turbo log android)
 
 target_link_libraries(codm_assist dl)
+
+if(ANDROID_ABI STREQUAL "arm64-v8a")
+    add_subdirectory(offline)
+endif()
