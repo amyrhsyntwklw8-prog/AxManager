@@ -3,7 +3,21 @@
 # On-device text assistant
 
 The VSCode screen opens **مدل آفلاین روی گوشی** from the assistant card.
-Download the [pinned Qwen2.5-0.5B-Instruct weights](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf) and select them from Android's file picker. The 491,400,032-byte file can also be copied to the device before opening the app. The app checks the publisher digest and keeps a verified copy in app private storage. Delete the original download afterward if you need the space.
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:fe8b23e66fd33dda0c71a89bf4f54dec3595560055df2f11d8cb8d338229ab44 -->
+
+Choose one of the pinned Q4_K_M models and select the downloaded file from Android's file picker. The app verifies the publisher digest and keeps the verified copy in app private storage. You can copy the model to the phone without internet, and delete the original file after import. The download and the app copy need separate disk space during import.
+
+| Model | File size | Free memory required to start |
+| --- | ---: | ---: |
+| [Qwen2.5-0.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf) | 491 MB | 768 MiB |
+| [Qwen2.5-1.5B-Instruct](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf) | 1.12 GB | 1.75 GiB |
+| [Qwen3-4B](https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/bc640142c66e1fdd12af0bd68f40445458f3869b/Qwen3-4B-Q4_K_M.gguf) | 2.50 GB | 3.5 GiB |
+
+These thresholds are guards, not measurements of peak RAM or guarantees about performance. If a larger model runs slowly or Android reports low memory, select a smaller model. Qwen3 uses the model publisher's `/no_think` mode so the 128-token output limit can be used for the answer. Existing installations of the 0.5B model can still use the same file.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Once imported, inference runs in the app process on ARM64 CPU and requires no connection or API key. Each request is independent. The offline panel accepts text prompts and returns text. Text and attachments sent through a configured online connection are a separate workflow.
 

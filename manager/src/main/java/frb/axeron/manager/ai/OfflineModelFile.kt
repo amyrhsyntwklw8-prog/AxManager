@@ -9,15 +9,12 @@ import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
 
 internal object OfflineModelFile {
-    const val SIZE = 491400032L
-    const val SHA256 = "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db"
-
     fun install(
         target: File,
         input: InputStream,
         checkCancelled: () -> Unit,
-        size: Long = SIZE,
-        sha256: String = SHA256,
+        size: Long,
+        sha256: String,
     ) {
         val directory = checkNotNull(target.parentFile)
         val pending = File.createTempFile("model-", ".partial", directory)

@@ -18,17 +18,20 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import frb.axeron.manager.ai.OfflineInference
 import frb.axeron.manager.ai.OfflineModelFile
+import frb.axeron.manager.ai.OfflineModel
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -36,9 +39,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.File
 
-private const val MODEL_DOWNLOAD = "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf"
 private val modelLock = Mutex()
 
 @Composable
@@ -46,26 +47,31 @@ internal fun OfflineAssistantDialog(onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val supported = Process.is64Bit() && Build.SUPPORTED_ABIS.firstOrNull() == "arm64-v8a"
-    val model = remember(context) { File(context.noBackupFilesDir, "qwen2.5-0.5b-q4-k-m-v1.gguf") }
-    var installed by remember(model) { mutableStateOf(model.length() == OfflineModelFile.SIZE) }
+    val directory = remember(context) { context.noBackupFilesDir }
+    var selection by rememberSaveable { mutableStateOf(OfflineModel.preferredIn(directory).name) }
+    val selected = OfflineModel.valueOf(selection)
+    val model = selected.fileIn(directory)
+    var installed by remember(selected, directory) { mutableStateOf(selected.isInstalledIn(directory)) }
+    var picking by rememberSaveable { mutableStateOf<String?>(null) }
     var question by remember { mutableStateOf("") }
     var answer by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
     var working by remember { mutableStateOf(false) }
 
     val importModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null && !working && supported) {
+        val requested = picking
+        picking = null
+        if (uri != null && requested == selection && !working && supported) {
             working = true
             status = "در حال بررسی و وارد کردن مدل…"
             scope.launch {
                 try {
                     withContext(Dispatchers.IO) {
                         modelLock.withLock {
-                            val directory = checkNotNull(model.parentFile)
-                            if (directory.usableSpace < OfflineModelFile.SIZE + 16L * 1024 * 1024)
+                            if (directory.usableSpace < selected.bytes + 16L * 1024 * 1024)
                                 throw java.io.IOException("فضای خالی کافی نیست.")
                             context.contentResolver.openInputStream(uri)?.use { stream ->
-                                OfflineModelFile.install(model, stream, { ensureActive() })
+                                OfflineModelFile.install(model, stream, { ensureActive() }, selected.bytes, selected.sha256)
                             } ?: throw java.io.IOException("فایل انتخاب‌شده خوانده نشد.")
                         }
                     }
@@ -75,7 +81,7 @@ internal fun OfflineAssistantDialog(onClose: () -> Unit) {
                 } catch (_: Exception) {
                     status = "وارد کردن ناموفق بود. فایل رسمی Qwen را کامل دانلود کن و فضای خالی را بررسی کن."
                 } finally {
-                    installed = model.length() == OfflineModelFile.SIZE
+                    installed = selected.isInstalledIn(directory)
                     working = false
                 }
             }
@@ -93,19 +99,33 @@ internal fun OfflineAssistantDialog(onClose: () -> Unit) {
                 if (!supported) {
                     Text("این موتور به دستگاه و نسخهٔ ARM64 برنامه نیاز دارد.")
                 } else {
-                    Text("مدل متنی Qwen2.5-0.5B حدود ۴۹۱ مگابایت است. پس از وارد کردن، سؤال و پاسخ روی گوشی می‌مانند. هر پرسش مستقل است.")
+                    Text("مدل را انتخاب کن. مدل بزرگ‌تر حافظهٔ آزاد بیشتری می‌خواهد. پس از وارد کردن، سؤال و پاسخ روی گوشی می‌مانند.")
+                    OfflineModel.entries.forEach { option ->
+                        FilterChip(
+                            selected = option == selected,
+                            enabled = !working && picking == null,
+                            onClick = {
+                                selection = option.name
+                                answer = ""
+                                status = ""
+                            },
+                            label = { Text(option.title) },
+                        )
+                    }
                     if (!installed) {
                         TextButton(enabled = !working, onClick = {
                             try {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(MODEL_DOWNLOAD)))
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(selected.download)))
                             } catch (_: ActivityNotFoundException) {
                                 status = "مرورگر در دسترس نیست."
                             }
                         }) { Text("دانلود فایل رسمی مدل") }
-                        TextButton(enabled = !working, onClick = {
+                        TextButton(enabled = !working && picking == null, onClick = {
+                            picking = selected.name
                             try {
                                 importModel.launch(arrayOf("*/*"))
                             } catch (_: ActivityNotFoundException) {
+                                picking = null
                                 status = "انتخابگر فایل در دسترس نیست."
                             }
                         }) { Text("انتخاب فایل مدل") }
@@ -116,7 +136,7 @@ internal fun OfflineAssistantDialog(onClose: () -> Unit) {
                             label = { Text("پرسش") },
                         )
                         TextButton(enabled = !working && question.isNotBlank(), onClick = {
-                            val input = question.trim().toByteArray(Charsets.UTF_8)
+                            val input = selected.formatQuestion(question.trim()).toByteArray(Charsets.UTF_8)
                             working = true
                             status = "در حال پاسخ‌گویی روی گوشی…"
                             answer = ""
@@ -127,12 +147,13 @@ internal fun OfflineAssistantDialog(onClose: () -> Unit) {
                                             val info = ActivityManager.MemoryInfo()
                                             context.getSystemService(ActivityManager::class.java)?.getMemoryInfo(info)
                                                 ?: throw java.io.IOException("وضعیت حافظه در دسترس نیست.")
-                                            if (info.lowMemory || info.availMem < 768L * 1024 * 1024)
-                                                throw java.io.IOException("حافظهٔ آزاد کافی نیست.")
-                                            if (model.length() != OfflineModelFile.SIZE)
+                                            if (!selected.canRunWith(info.availMem, info.lowMemory))
+                                                throw java.io.IOException("حافظهٔ آزاد برای این مدل کافی نیست. مدل کوچک‌تر را امتحان کن.")
+                                            if (!selected.isInstalledIn(directory))
                                                 throw java.io.IOException("مدل نصب نیست.")
                                             OfflineInference.generate(model.path.toByteArray(Charsets.UTF_8), input)
                                                 .toString(Charsets.UTF_8)
+                                                .let(selected::formatAnswer)
                                         }
                                     }
                                     status = ""
