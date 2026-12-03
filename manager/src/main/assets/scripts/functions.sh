@@ -162,11 +162,19 @@ uninstall_axmanager() {
 
 install_plugin() {
   local AUTO_ENABLE=$1
-  rm -rf "$TMPDIR"
-  mkdir -p "$TMPDIR"
+  [ -n "$AXERONDIR" ] && [ "$AXERONDIR" != / ] || { ui_print '! Invalid AxManager directory'; exit 1; }
+  # Keep the caller's cache directory and its unrelated contents intact.
+  [ -n "$TMPDIR" ] && [ "$TMPDIR" != / ] || { ui_print '! Invalid temporary directory'; exit 1; }
+  TMPDIR="$TMPDIR/install"
+  mkdir -p "$TMPDIR" || { ui_print '! Cannot prepare temporary directory'; exit 1; }
+  TMPDIR=$(mktemp -d "$TMPDIR/job.XXXXXXXX") || { ui_print '! Cannot create temporary directory'; exit 1; }
+  PLUGPATH=
   cd "$TMPDIR" || exit
   
   api_level_arch_detect
+
+  # Reject corrupt archives before moving an installed plugin out of the way.
+  unzip -t "$ZIPFILE" >/dev/null 2>&1 || abort '! Invalid or corrupt plugin archive'
   
   TMPPROP=$TMPDIR/module.prop
   unzip -o "$ZIPFILE" module.prop -d "$TMPDIR" >&2
@@ -178,16 +186,63 @@ install_plugin() {
   MODNAME=$(grep_prop name "$TMPPROP")
   MODAUTH=$(grep_prop author "$TMPPROP")
   MODPLUGIN=$(grep_prop axeronPlugin "$TMPPROP")
-  
-  [ -z "$MODPLUGIN" ] && abort "! This module not supporting AxManager Plugin!"
+
+  # The module ID is used as a directory name; enforce the documented contract
+  # before touching any installed plugin or update state.
+  printf '%s\n' "$MODID" | grep -Eq '^[a-zA-Z][a-zA-Z0-9._-]+$' || abort '! Invalid plugin ID'
+  case "$MODPLUGIN" in ''|*[!0-9]*) abort '! Invalid or missing axeronPlugin version' ;; esac
 
   [ "$MODPLUGIN" -gt "$AXERONVER" ] && abort "! This module need AxManager Version >= $MODPLUGIN!"
 
   MODPATH=$MODROOT/$MODID
   MODPATH_UPDATE=$MODROOT_UPDATE/$MODID
-  
-  rm -rf "$MODPATH"
-  mkdir -p "$MODPATH"
+
+  # Keep the old plugin outside the scanned plugin directory while installing.
+  # A pre-existing transaction may contain the only copy after an interruption.
+  local TRANSACTION_ROOT="$AXERONDIR/plugin_install_transactions"
+  local TRANSACTION="$TRANSACTION_ROOT/$MODID"
+  mkdir -p "$MODROOT" "$MODROOT_UPDATE" "$TRANSACTION_ROOT" || abort '! Cannot prepare plugin directories'
+  mkdir "$TRANSACTION" 2>/dev/null || abort '! Installation already in progress or recovery is required'
+  local OLD_MOVED=0 NEW_CREATED=0 UPDATE_MOVED=0 UPDATE_CREATED=0 INSTALL_COMMITTED=0
+  plugin_install_cleanup() {
+    local result=$?
+    trap - EXIT HUP INT TERM
+    cd / || :
+    if [ "$INSTALL_COMMITTED" != 1 ]; then
+      [ "$result" -ne 0 ] || result=1
+      if [ "$NEW_CREATED" = 1 ]; then
+        rm -rf "$MODPATH" || ui_print "! Could not remove failed install: $MODPATH"
+      fi
+      if [ "$OLD_MOVED" = 1 ]; then
+        if [ -e "$MODPATH" ] || [ -L "$MODPATH" ] || ! mv "$TRANSACTION/previous" "$MODPATH"; then
+          ui_print "! Previous plugin retained at $TRANSACTION/previous"
+        fi
+      fi
+      if [ "$UPDATE_CREATED" = 1 ]; then
+        rm -rf "$MODPATH_UPDATE" || ui_print "! Could not remove failed update marker: $MODPATH_UPDATE"
+      fi
+      if [ "$UPDATE_MOVED" = 1 ]; then
+        if [ -e "$MODPATH_UPDATE" ] || [ -L "$MODPATH_UPDATE" ] || ! mv "$TRANSACTION/previous-update" "$MODPATH_UPDATE"; then
+          ui_print "! Previous update state retained at $TRANSACTION/previous-update"
+        fi
+      fi
+    fi
+    rm -rf "$TMPDIR"
+    # Never delete recovery data if moving a previous directory back failed.
+    if [ ! -e "$TRANSACTION/previous" ] && [ ! -L "$TRANSACTION/previous" ] &&
+       [ ! -e "$TRANSACTION/previous-update" ] && [ ! -L "$TRANSACTION/previous-update" ]; then
+      rm -rf "$TRANSACTION"
+    fi
+    exit "$result"
+  }
+  trap 'plugin_install_cleanup' EXIT
+  trap 'exit 1' HUP INT TERM
+  if [ -e "$MODPATH" ] || [ -L "$MODPATH" ]; then
+    mv "$MODPATH" "$TRANSACTION/previous" || abort '! Could not preserve previous plugin'
+    OLD_MOVED=1
+  fi
+  mkdir "$MODPATH" || abort '! Cannot create plugin directory'
+  NEW_CREATED=1
   
   print_title "$MODNAME" "by $MODAUTH"
   print_title "Powered by AxManager"
@@ -196,12 +251,14 @@ install_plugin() {
 
   if ! grep -q '^SKIPUNZIP=1$' "$MODPATH"/customize.sh 2>/dev/null; then
     ui_print "- Extracting module files"
-    unzip -o "$ZIPFILE" -x 'META-INF/*' -d "$MODPATH" >&2
+    unzip -o "$ZIPFILE" -x 'META-INF/*' -d "$MODPATH" >&2 || abort '! Plugin archive extraction failed'
     set_perm_recursive "$MODPATH" 2000 2000 0755 0755
   fi
 
   # Load customization script
-  [ -f "$MODPATH"/customize.sh ] && . "$MODPATH"/customize.sh
+  if [ -f "$MODPATH/customize.sh" ]; then
+    . "$MODPATH/customize.sh" || abort '! Plugin customization failed'
+  fi
   
   rm -rf \
   "$MODPATH"/system/placeholder "$MODPATH"/customize.sh \
@@ -211,12 +268,27 @@ install_plugin() {
   cd /
   rm -rf "$TMPDIR"
 
-  rm -rf "$MODPATH_UPDATE"
-  mkdir -p "$MODPATH_UPDATE"
-  touch "$MODPATH"/update
-  touch "$MODPATH_UPDATE"/update_install
-  [ -n "$AUTO_ENABLE" ] && [ "$AUTO_ENABLE" != "true" ] && touch "$MODPATH/disable"
-  
+  if [ -e "$MODPATH_UPDATE" ] || [ -L "$MODPATH_UPDATE" ]; then
+    mv "$MODPATH_UPDATE" "$TRANSACTION/previous-update" || abort '! Cannot preserve previous update state'
+    UPDATE_MOVED=1
+  fi
+  mkdir "$MODPATH_UPDATE" || abort '! Cannot create update marker directory'
+  UPDATE_CREATED=1
+  touch "$MODPATH"/update "$MODPATH_UPDATE"/update_install || abort '! Cannot create update markers'
+  if [ -n "$AUTO_ENABLE" ] && [ "$AUTO_ENABLE" != "true" ]; then
+    touch "$MODPATH/disable" || abort '! Cannot disable the installed plugin'
+  fi
+
+  INSTALL_COMMITTED=1
+  # Installation completed: only now discard the superseded version.
+  rm -rf "$TRANSACTION/previous" "$TRANSACTION/previous-update"
+  trap - EXIT HUP INT TERM
+  if [ ! -e "$TRANSACTION/previous" ] && [ ! -L "$TRANSACTION/previous" ] &&
+     [ ! -e "$TRANSACTION/previous-update" ] && [ ! -L "$TRANSACTION/previous-update" ]; then
+    rm -rf "$TRANSACTION"
+  else
+    ui_print "! Previous installation retained at $TRANSACTION"
+  fi
   ui_print "- Done"
 }
 
