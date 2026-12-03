@@ -63,6 +63,8 @@ fun VscodeSimScreen(navigator: DestinationsNavigator) {
     var draftLoaded by remember { mutableStateOf(false) }
     var draftSaving by remember { mutableStateOf(false) }
     var draftStatus by remember { mutableStateOf("") }
+    var showCodmFileReview by remember { mutableStateOf(false) }
+    if (showCodmFileReview) CodmFileReviewDialog { showCodmFileReview = false }
     LaunchedEffect(draftFile) {
         try {
             val saved = withContext(Dispatchers.IO) {
@@ -267,6 +269,9 @@ fun VscodeSimScreen(navigator: DestinationsNavigator) {
                 try { openMedia.launch(arrayOf("image/*", "video/*")) }
                 catch (_: ActivityNotFoundException) { out = "انتخابگر فایل در دسترس نیست." }
             }) { Text(if (fa) "باز کردن عکس یا ویدیو" else "Open photo or video") }
+            FilledTonalButton(onClick = { showCodmFileReview = true }) {
+                Text(if (fa) "بررسی فایل‌های کالاف و ZIP افزونه" else "Review COD Mobile files and plugin ZIP")
+            }
             AiAssistantPanel()
             TextField(value = aiQ, onValueChange = { aiQ = it }, modifier = Modifier.fillMaxWidth(), label = { Text(if (fa) "از دستیار بپرس: باتری را نشان بده" else "ask: show battery") })
             Button(onClick = {
