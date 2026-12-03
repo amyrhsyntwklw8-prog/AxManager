@@ -366,6 +366,46 @@ exit "${MOCK_THERMAL_EXIT:-0}"
         self.assertFalse(session.exists())
         self.assertFalse((self.root / 'codm_performance_state/0' / (PACKAGE + '.mode')).exists())
 
+    def test_session_monitors_when_game_starts_during_launch_race(self):
+        self.write_command('pidof', '''#!/bin/sh
+[ -f "$MOCK_STARTED" ] && exit 0
+if [ "$(cat "$MOCK_MODE")" = performance ] && [ ! -f "$AXERONDIR/handoff" ]; then
+  touch "$MOCK_STARTED" "$AXERONDIR/handoff"
+  exit 0
+fi
+exit 1
+''')
+        self.check_interrupted_session_monitor()
+        self.assertNotIn('launch ', self.commands.read_text())
+
+    def test_session_monitors_when_launch_reports_error_but_game_is_running(self):
+        self.env.update(MOCK_AM_FAIL='1', MOCK_AM_STARTED='1')
+        self.check_interrupted_session_monitor()
+
+    def check_interrupted_session_monitor(self):
+        self.addCleanup((self.root / 'release').touch)
+        self.write_command('sleep', '''#!/bin/sh
+touch "$AXERONDIR/watching"
+while [ ! -f "$AXERONDIR/release" ]; do /bin/sleep 0.01; done
+rm -f "$MOCK_STARTED"
+''')
+        result = self.run_mode('session')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('monitoring requested', result.stdout)
+        session = self.root / 'codm_performance_state/0' / (PACKAGE + '.session')
+        deadline = time.monotonic() + 5
+        while not (self.root / 'watching').exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertTrue((self.root / 'watching').exists())
+        self.assertTrue(session.exists())
+        self.assertEqual(self.mode.read_text(), 'performance')
+        (self.root / 'release').touch()
+        deadline = time.monotonic() + 5
+        while (session.exists() or self.mode.read_text() != 'standard') and time.monotonic() < deadline:
+            time.sleep(0.01)
+        self.assertEqual(self.mode.read_text(), 'standard')
+        self.assertFalse(session.exists())
+
     def test_session_does_not_change_an_existing_performance_mode(self):
         self.mode.write_text('performance')
         result = self.run_mode('session')
