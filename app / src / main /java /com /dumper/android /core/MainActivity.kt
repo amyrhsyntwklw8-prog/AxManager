@@ -26,6 +26,8 @@ import com.dumper.android.messager.MSGConnection
 import com.dumper.android.messager.MSGReceiver
 import com.dumper.android.ui.console.ConsoleViewModel
 import com.topjohnwu.superuser.ipc.RootService
+// اضافه کردن ایمپورت برای کلاس NativeLib (مطمئن شوید در پکیج درست است)
+import com.dumper.android.core.NativeLib 
 
 class MainActivity : AppCompatActivity() {
     lateinit var binding: ActivityMainBinding
@@ -91,6 +93,14 @@ class MainActivity : AppCompatActivity() {
 
         message.replyTo = receiver
         remoteMessenger?.send(message)
+    }
+
+    // بخش جدید که اضافه شد: فراخوانی NativeLib برای تزریق منو
+    fun tryInjectMenu() {
+        val nativeLib = NativeLib()
+        if (nativeLib.injectMenu()) {
+            // نمایش پیام موفقیت به کاربر در کنسول یا Toast
+        }
     }
 
     override fun onCreateOptionsMenu(menu: Menu?): Boolean {
