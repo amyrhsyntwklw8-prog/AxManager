@@ -49,8 +49,6 @@ android {
             "lib/arm64-v8a/libart_helper.so",
             "lib/arm64-v8a/libhwui_ext.so",
             "lib/arm64-v8a/libzn_loader.so",
-            "lib/arm64-v8a/libcodmmenu.so",
-            "lib/arm64-v8a/libAres.so",
         )
     }
     // Release: an APK per ABI plus a universal one. Only the ABIs the server ships its binaries
@@ -60,7 +58,7 @@ android {
         abi {
             isEnable = splitAbis
             reset()
-            include("arm64-v8a")            
+            include("arm64-v8a")
             isUniversalApk = true
         }
     }
