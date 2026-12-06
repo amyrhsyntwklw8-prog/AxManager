@@ -41,7 +41,7 @@ android {
         }
     }
 
-    // Keep malformed artifacts and unverified game hook binaries out of the APK.
+    // Keep the original malformed artifacts for recovery, but exclude them from APKs.
     packaging {
         jniLibs.excludes += setOf(
             "lib/arm64-v8a/libXYImageRestore.so",
@@ -49,9 +49,6 @@ android {
             "lib/arm64-v8a/libhwui_ext.so",
             "lib/arm64-v8a/libzn_loader.so",
             "lib/arm64-v8a/libcodmmenu.so",
-            "lib/arm64-v8a/libAres.so",
-            "lib/arm64-v8a/libAres4.so",
-            "lib/arm64-v8a/libV3XXLIGH.so",
         )
     }
     // Release: an APK per ABI plus a universal one. Only the ABIs the server ships its binaries

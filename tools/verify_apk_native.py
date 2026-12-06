@@ -10,9 +10,12 @@ import zipfile
 ARM64_DIR = "lib/arm64-v8a/"
 EXCLUDED = {
     "libXYImageRestore.so", "libart_helper.so", "libhwui_ext.so", "libzn_loader.so",
-    "libcodmmenu.so", "libAres.so", "libAres4.so", "libV3XXLIGH.so",
+    "libcodmmenu.so",
 }
-REQUIRED = {"libcodm_assist.so", "libax_offline.so"}
+REQUIRED = {
+    "libcodm_assist.so", "libax_offline.so",
+    "libAres.so", "libAres4.so", "libV3XXLIGH.so",
+}
 # The installer extracts these ART inputs alongside the native binaries.
 DEX_ENTRIES = {"libaxreignite.so", "libaxshboot.so"}
 ELF_HEADER = struct.Struct("<16sHHIQQQIHHHHHH")
