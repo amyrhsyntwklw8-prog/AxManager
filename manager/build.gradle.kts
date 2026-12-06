@@ -41,7 +41,7 @@ android {
         }
     }
 
-    // Keep the original malformed artifacts for recovery, but exclude them from APKs.
+    // Block known malformed library names if they are reintroduced.
     packaging {
         jniLibs.excludes += setOf(
             "lib/arm64-v8a/libXYImageRestore.so",
