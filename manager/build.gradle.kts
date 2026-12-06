@@ -45,40 +45,12 @@ android {
     // original files for recovery, but do not distribute them in APKs.
     packaging {
         jniLibs.excludes += setOf(
-            "lib/arm64-v8a/libcodmmenu.so",        
             "lib/arm64-v8a/libXYImageRestore.so",
             "lib/arm64-v8a/libart_helper.so",
             "lib/arm64-v8a/libhwui_ext.so",
             "lib/arm64-v8a/libzn_loader.so",
+            "lib/arm64-v8a/libcodmmenu.so",
             "lib/arm64-v8a/libAres.so",
-            "lib/arm64-v8a/libAres4.so",
-            "lib/arm64-v8a/libASHESZCR.so",
-            "lib/arm64-v8a/libDINZHIGHCR.so",
-            "lib/arm64-v8a/libDINZV2CR.so",        
-            "lib/arm64-v8a/libECR.so",
-            "lib/arm64-v8a/libFADEDCR.so",
-            "lib/arm64-v8a/libOWLCR.so",
-            "lib/arm64-v8a/libVHECR.so",
-            "lib/arm64-v8a/libVOLTEXCR.so",
-            "lib/arm64-v8a/libWHITECR.so",
-            "lib/arm64-v8a/libV3XXLIGH.so",        
-            "lib/armeabi-v7a/libcodmmenu.so",        
-            "lib/armeabi-v7a/libXYImageRestore.so",
-            "lib/armeabi-v7a/libart_helper.so",
-            "lib/armeabi-v7a/libhwui_ext.so",
-            "lib/armeabi-v7a/libzn_loader.so",
-            "lib/armeabi-v7a/libAres.so",
-            "lib/armeabi-v7a/libAres4.so",
-            "lib/armeabi-v7a/libASHESZCR.so",
-            "lib/armeabi-v7a/libDINZHIGHCR.so",
-            "lib/armeabi-v7a/libDINZV2CR.so",        
-            "lib/armeabi-v7a/libECR.so",
-            "lib/armeabi-v7a/libFADEDCR.so",
-            "lib/armeabi-v7a/libOWLCR.so",
-            "lib/armeabi-v7a/libVHECR.so",
-            "lib/armeabi-v7a/libVOLTEXCR.so",
-            "lib/armeabi-v7a/libWHITECR.so",
-            "lib/armeabi-v7a/libV3XXLIGH.so",
         )
     }
     // Release: an APK per ABI plus a universal one. Only the ABIs the server ships its binaries
@@ -88,8 +60,7 @@ android {
         abi {
             isEnable = splitAbis
             reset()
-            include("arm64-v8a")
-            include("armeabi-v7a")
+            include("arm64-v8a")            
             isUniversalApk = true
         }
     }
