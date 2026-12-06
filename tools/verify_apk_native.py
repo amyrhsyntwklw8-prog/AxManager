@@ -8,7 +8,10 @@ import zipfile
 
 
 ARM64_DIR = "lib/arm64-v8a/"
-EXCLUDED = {"libXYImageRestore.so", "libart_helper.so", "libhwui_ext.so", "libzn_loader.so"}
+EXCLUDED = {
+    "libXYImageRestore.so", "libart_helper.so", "libhwui_ext.so", "libzn_loader.so",
+    "libcodmmenu.so", "libAres.so", "libAres4.so", "libV3XXLIGH.so",
+}
 REQUIRED = {"libcodm_assist.so", "libax_offline.so"}
 # The installer extracts these ART inputs alongside the native binaries.
 DEX_ENTRIES = {"libaxreignite.so", "libaxshboot.so"}
@@ -55,7 +58,7 @@ def verify(path):
             if "/" in name or name in entries:
                 raise ValueError(f"{entry.filename}: unexpected path or duplicate entry")
             if name in EXCLUDED:
-                raise ValueError(f"{entry.filename}: excluded malformed library")
+                raise ValueError(f"{entry.filename}: library excluded from packaging")
             entries[name] = entry
 
         missing = REQUIRED - entries.keys()

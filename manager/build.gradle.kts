@@ -41,14 +41,17 @@ android {
         }
     }
 
-    // These four checked-in artifacts have malformed ELF headers. Keep the
-    // original files for recovery, but do not distribute them in APKs.
+    // Keep malformed artifacts and unverified game hook binaries out of the APK.
     packaging {
         jniLibs.excludes += setOf(
             "lib/arm64-v8a/libXYImageRestore.so",
             "lib/arm64-v8a/libart_helper.so",
             "lib/arm64-v8a/libhwui_ext.so",
             "lib/arm64-v8a/libzn_loader.so",
+            "lib/arm64-v8a/libcodmmenu.so",
+            "lib/arm64-v8a/libAres.so",
+            "lib/arm64-v8a/libAres4.so",
+            "lib/arm64-v8a/libV3XXLIGH.so",
         )
     }
     // Release: an APK per ABI plus a universal one. Only the ABIs the server ships its binaries
