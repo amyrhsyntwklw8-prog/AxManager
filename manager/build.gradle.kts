@@ -35,14 +35,14 @@ android {
             )
         }
     }
-    
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
         }
     }
 
-    // مدیریت فایل‌های کتابخانه‌ای و حذف مواردی که هدر معتبر ندارند
+    // These four checked-in artifacts have malformed ELF headers. Keep the
+    // original files for recovery, but do not distribute them in APKs.
     packaging {
         jniLibs.excludes += setOf(
             "lib/arm64-v8a/libXYImageRestore.so",
@@ -50,10 +50,10 @@ android {
             "lib/arm64-v8a/libhwui_ext.so",
             "lib/arm64-v8a/libzn_loader.so",
         )
-        // فایل‌های جدید مانند libcodmmenu.so و libAres.so اگر در مسیر jniLibs قرار گیرند،
-        // به صورت خودکار و بدون مشکل در اینجا بسته‌بندی می‌شوند.
     }
-
+    // Release: an APK per ABI plus a universal one. Only the ABIs the server ships its binaries
+    // for (server/src/main/jniLibs). Off for other builds, so Studio's run installs one APK.
+    // Every APK keeps the same versionCode: the server's update check goes by it.
     splits {
         abi {
             isEnable = splitAbis
@@ -109,6 +109,7 @@ androidComponents {
 }
 
 dependencies {
+
     implementation(platform(libs.compose.bom))
     androidTestImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)
@@ -142,7 +143,9 @@ dependencies {
     implementation(project(":shared"))
     implementation(project(":provider"))
     implementation(project(":server-shared"))
+    // libaxsh.so (default shell, and the binary other apps exec) plus its broker/bootstrap.
     implementation(project(":axsh"))
+    // libaxreignite.so: the plugin igniter, run by the plugin service and the server's watchdog.
     implementation(project(":reignite"))
     implementation(libs.sdp.android)
     implementation(libs.material)
