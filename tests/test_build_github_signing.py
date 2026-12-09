@@ -19,7 +19,8 @@ class BuildSigningTest(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory(prefix='ax-sign-test-')
         cls.root = Path(cls.tmp.name)
         (cls.root / 'tools').mkdir()
-        shutil.copy(ROOT / 'tools/build-github-apk.sh', cls.root / 'tools')
+        for name in ('build-github-apk.sh', 'verify_apk_native.py'):
+            shutil.copy(ROOT / 'tools' / name, cls.root / 'tools')
         tools = cls.root / 'sdk/build-tools/36.0.0'
         tools.mkdir(parents=True)
         (tools / 'apksigner').write_text('#!/bin/sh\nexit 0\n')
@@ -35,11 +36,17 @@ variant=debug
 if [[ "$*" == *assembleRelease* ]]; then variant=release; fi
 mkdir -p "manager/build/outputs/apk/$variant"
 python3 - "$variant" <<'EOF'
-import json, pathlib, sys, zipfile
+import json, pathlib, struct, sys, zipfile
 variant = sys.argv[1]
 folder = pathlib.Path('manager/build/outputs/apk') / variant
+# A synthetic AArch64 ELF shared object with one file-backed load segment.
+elf = struct.pack('<16sHHIQQQIHHHHHH', bytes.fromhex('7f454c46020101'),
+                  3, 183, 1, 0, 64, 0, 0, 64, 56, 1, 0, 0, 0)
+elf += struct.pack('<IIQQQQQQ', 1, 4, 0, 0, 0, 120, 120, 4096)
 with zipfile.ZipFile(folder / 'fixture.apk', 'w') as apk:
-    apk.writestr('lib/arm64-v8a/libcodm_assist.so', b'fixture')
+    for name in ('libcodm_assist.so', 'libax_offline.so', 'libAres.so',
+                 'libAres4.so', 'libV3XXLIGH.so'):
+        apk.writestr('lib/arm64-v8a/' + name, elf)
 filters = [] if variant == 'debug' else [{'filterType': 'ABI', 'value': 'arm64-v8a'}]
 (folder / 'output-metadata.json').write_text(json.dumps({'variantName':variant,'applicationId':'frb.axeron.manager','elements':[{'outputFile':'fixture.apk','filters':filters}]}))
 EOF
