@@ -36,6 +36,7 @@ import androidx.compose.material.icons.outlined.Adb
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Computer
+import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Terminal
@@ -94,6 +95,7 @@ import frb.axeron.manager.R
 import frb.axeron.manager.adb.ActivationLog
 import frb.axeron.manager.adb.AdbStateInfo
 import frb.axeron.manager.adb.OtgActivator
+import frb.axeron.manager.root.DirtyFragActivator
 import frb.axeron.manager.ui.component.AxCard
 import frb.axeron.manager.ui.component.AxTopAppBar
 import frb.axeron.manager.ui.component.ConfirmResult
@@ -199,6 +201,7 @@ fun ActivateScreen(navigator: DestinationsNavigator, viewModelGlobal: ViewModelG
                 WirelessDebuggingCard(activateViewModel, runner)
             }
             RootCard(activateViewModel, runner)
+            AxFragCard()
 
             ActivateSectionHeader(stringResource(R.string.activate_section_other_device))
             OtgCard(showSheet = otgSheetOpen, onShowSheetChange = { otgSheetOpen = it })
@@ -362,6 +365,70 @@ private fun MiuiNotificationWarning() {
         description = stringResource(R.string.notification_warn_miui),
         tint = MaterialTheme.colorScheme.error
     )
+}
+
+/**
+ * AxFrag — ephemeral (temp) root via the DirtyFrag page-cache exploit chain.
+ * One button: runs the exploit, late-loads the kernel module, deploys su/ksud
+ * and activates the KernelSU engine until the next reboot.
+ */
+@Composable
+private fun AxFragCard() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var busy by remember { mutableStateOf(false) }
+    var logLines by remember { mutableStateOf(listOf<String>()) }
+    var succeeded by remember { mutableStateOf<Boolean?>(null) }
+
+    ActivationMethodCard(
+        icon = Icons.Outlined.Memory,
+        title = "AxFrag — روت موقت (KernelSU)",
+        description = "روت اphemeral بدون آنلاک بوت‌لودر: اکسپلویت DirtyFrag اجرا می‌شود، ماژول کرنل late-load می‌شود و موتور KernelSU تا ریبوت بعدی فعال می‌ماند. بدون فلش، بدون ریبوت، داده‌ها دست‌نخورده.",
+        tint = if (succeeded == true) MaterialTheme.colorScheme.primary
+        else if (succeeded == false) MaterialTheme.colorScheme.error
+        else MaterialTheme.colorScheme.primary
+    ) {
+        if (logLines.isNotEmpty()) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                logLines.forEach { line ->
+                    Text(
+                        text = line,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        Button(
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !busy,
+            onClick = {
+                busy = true
+                succeeded = null
+                logLines = listOf("[AxFrag] شروع...")
+                scope.launch(Dispatchers.IO) {
+                    val result = DirtyFragActivator.activate(context) { line ->
+                        logLines = logLines + line
+                    }
+                    succeeded = result
+                    logLines = logLines + if (result)
+                        "[AxFrag] ROOT فعال شد (ephemeral) — اپ KernelSU را باز کن"
+                    else
+                        "[AxFrag] ناموفق — لاگ بالا را بررسی کن"
+                    busy = false
+                }
+            }
+        ) {
+            ActionLabel(
+                Icons.Filled.PlayArrow,
+                if (busy) "در حال اجرا..." else "Run exploit"
+            )
+        }
+    }
 }
 
 /**
