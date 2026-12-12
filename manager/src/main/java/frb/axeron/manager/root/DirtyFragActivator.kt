@@ -108,9 +108,6 @@ object DirtyFragActivator {
             "applyTransportModeTransform",
             DatagramSocket::class.java, Int::class.javaPrimitiveType, transformClass
         )
-        // FIX: ثابت‌های DIRECTION_IN / DIRECTION_OUT در اندروید 11+ از IpSecTransform
-        // به IpSecManager منتقل شده‌اند. ابتدا IpSecManager را امتحان می‌کنیم، بعد IpSecTransform،
-        // و در نهایت مقدار ثابت (0 و 1) که در همه نسخه‌های API 28+ یکسان است.
         val dirIn = resolveDirection("DIRECTION_IN", ipsecClass, transformClass, fallback = 0)
         val dirOut = resolveDirection("DIRECTION_OUT", ipsecClass, transformClass, fallback = 1)
         onLog("directions: IN=$dirIn OUT=$dirOut")
@@ -120,6 +117,12 @@ object DirtyFragActivator {
 
         val keyHex = StringBuilder()
         for (bKey in encKey) keyHex.append(String.format("%02x", bKey))
+
+        // FIX اصلی: بعد از اعمال transformها، سوکت sender را می‌بندیم تا پورت آزاد شود؛
+        // در غیر این صورت libdfroot.so با "Address already in use" روی همان پورت bind نمی‌تواند.
+        // SAها در کرنل باقی می‌مانند چون IpSecTransform (t) و spi را close نمی‌کنیم.
+        sender.close()
+        onLog("sender socket بسته شد — پورت $senderPort برای موتور آزاد است")
 
         onLog("ESP آماده شد: encap=$encapPort sender=$senderPort spi=$spiId")
 
