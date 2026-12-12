@@ -38,14 +38,13 @@ object DirtyFragActivator {
                 " --spi " + esp.spi +
                 " --aes-key " + esp.aesKeyHex
         onLog("[1/2] اجرای زنجیره DirtyFrag (تا ~۷۰ ثانیه صبر کن، دوباره اجرا نکن)...")
-        val out = shell(cmd, 80_000)
+        val out = shell(cmd, 80_000L)
         out.lines().forEach { if (it.isNotBlank()) onLog("  $it") }
 
         onLog("[2/2] بررسی root...")
         var ok = probeRoot().contains("uid=0")
         if (!ok) {
-            // پنجره اجرا ممکن است هنوز باز باشد؛ یک تاخیر کوتاه و چک دوباره
-            try { Thread.sleep(10_000) } catch (_: InterruptedException) {}
+            try { Thread.sleep(10_000L) } catch (_: InterruptedException) {}
             ok = probeRoot().contains("uid=0")
         }
         runCatching { esp.close() }
@@ -68,50 +67,63 @@ object DirtyFragActivator {
     /** ساخت UdpEncapsulationSocket + SPI + transform واقعی AES-CBC/HMAC-SHA256. */
     private fun openEsp(ctx: Context, onLog: (String) -> Unit): EspSession? {
         var transform: IpSecTransform? = null
-        var sender: DatagramSocket? = null
+        var senderSocket: DatagramSocket? = null
+        var spiIndex: IpSecManager.SecurityParameterIndex? = null
+        var encapSocket: IpSecManager.UdpEncapsulationSocket? = null
         return try {
             val ipsec = ctx.getSystemService(Context.IPSEC_SERVICE) as IpSecManager
 
             val encap = ipsec.openUdpEncapsulationSocket()
-            val s = DatagramSocket(0, InetAddress.getByName("127.0.0.1"))
-            sender = s
-            val spi = ipsec.obtainSecurityParameterIndex(InetAddress.getByName("0.0.0.0"))
+            encapSocket = encap
+            val sender = DatagramSocket(0, InetAddress.getByName("127.0.0.1"))
+            senderSocket = sender
+            // نام درست متد: allocateSecurityParameterIndex (نه obtain...)
+            val spi = ipsec.allocateSecurityParameterIndex(InetAddress.getByName("0.0.0.0"))
+            spiIndex = spi
 
             val rnd = SecureRandom()
-            val encKey = ByteArray(32).also { rnd.nextBytes(it) }
-            val authKey = ByteArray(32).also { rnd.nextBytes(it) }
+            val encKey = ByteArray(32)
+            rnd.nextBytes(encKey)
+            val authKey = ByteArray(32)
+            rnd.nextBytes(authKey)
 
-            val t = IpSecTransform.Builder(ctx)
-                .setEncryption(IpSecAlgorithm(IpSecAlgorithm.CRYPT_AES_CBC, encKey))
-                .setAuthentication(
-                    IpSecAlgorithm(IpSecAlgorithm.AUTH_HMAC_SHA256, authKey, authKey.size * 4)
-                )
-                .buildUdpEncapsulationTransform()
+            val builder = IpSecTransform.Builder(ctx)
+            builder.setEncryption(IpSecAlgorithm(IpSecAlgorithm.CRYPT_AES_CBC, encKey))
+            builder.setAuthentication(
+                IpSecAlgorithm(IpSecAlgorithm.AUTH_HMAC_SHA256, authKey, authKey.size * 4)
+            )
+            val t = builder.buildUdpEncapsulationTransform()
             transform = t
             t.applyUdpEncapsulation(encap)
-            ipsec.applyTransportModeTransform(s, IpSecTransform.DIRECTION_IN, t)
-            ipsec.applyTransportModeTransform(s, IpSecTransform.DIRECTION_OUT, t)
+            ipsec.applyTransportModeTransform(sender, IpSecTransform.DIRECTION_IN, t)
+            ipsec.applyTransportModeTransform(sender, IpSecTransform.DIRECTION_OUT, t)
 
-            val session = EspSession(
-                encap.port,
-                s.localPort,
-                spi.spiId,
-                encKey.joinToString("") { "%02x".format(it) },
+            val keyHex = StringBuilder()
+            for (b in encKey) keyHex.append(String.format("%02x", b))
+
+            val encapPort = encap.port
+            val senderPort = sender.localPort
+            val spiId = spi.spiId
+            onLog("ESP آماده شد: encap=$encapPort sender=$senderPort spi=$spiId")
+
+            EspSession(
+                encapPort,
+                senderPort,
+                spiId,
+                keyHex.toString(),
             ) {
-                runCatching {
-                    ipsec.removeTransportModeTransforms(s)
-                }
+                runCatching { ipsec.removeTransportModeTransforms(sender) }
                 runCatching { t.close() }
                 runCatching { spi.close() }
                 runCatching { encap.close() }
-                runCatching { s.close() }
+                runCatching { sender.close() }
             }
-            onLog("ESP آماده شد: encap=" + encap.port + " sender=" + s.localPort + " spi=" + spi.spiId)
-            session
         } catch (e: Exception) {
             onLog("IpSec error: " + e.message)
             runCatching { transform?.close() }
-            runCatching { sender?.close() }
+            runCatching { senderSocket?.close() }
+            runCatching { spiIndex?.close() }
+            runCatching { encapSocket?.close() }
             null
         }
     }
@@ -122,7 +134,7 @@ object DirtyFragActivator {
             "/data/adb/ksu/bin/su", "/data/local/tmp/su"
         )) {
             val out = shell(
-                p + " -c 'PATH=/system/bin:/system/xbin:/data/adb/ksu/bin id'", 10_000
+                p + " -c 'PATH=/system/bin:/system/xbin:/data/adb/ksu/bin id'", 10_000L
             ).trim()
             if (out.contains("uid=0")) return out
             if (out.isNotBlank() && !out.contains("not found") && !out.contains("inaccessible")) {
@@ -151,7 +163,7 @@ object DirtyFragActivator {
                 if (n < 0) break
                 sb.append(buf, 0, n)
             } else {
-                Thread.sleep(200)
+                Thread.sleep(200L)
             }
         }
         p.waitFor()
