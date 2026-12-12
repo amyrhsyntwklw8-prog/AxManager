@@ -63,8 +63,9 @@ object DirtyFragActivator {
         val algorithmClass = Class.forName("android.net.IpSecAlgorithm")
         val builderClass = Class.forName("android.net.IpSecTransform\$Builder")
 
-        val ipsec = ctx.getSystemService("ipsec")
-            ?: ctx.getSystemService(Context.IPSEC_SERVICE)
+        val ipsec = ctx.getSystemService(Context.IPSEC_SERVICE)
+            ?: ctx.getSystemService("ipsec")
+            ?: error("IpSecManager service در دسترس نیست")
 
         // openUdpEncapsulationSocket()
         val encap = ipsecClass.getMethod("openUdpEncapsulationSocket").invoke(ipsec)
@@ -107,8 +108,13 @@ object DirtyFragActivator {
             "applyTransportModeTransform",
             DatagramSocket::class.java, Int::class.javaPrimitiveType, transformClass
         )
-        val dirIn = transformClass.getField("DIRECTION_IN").get(null) as Int
-        val dirOut = transformClass.getField("DIRECTION_OUT").get(null) as Int
+        // FIX: ثابت‌های DIRECTION_IN / DIRECTION_OUT در اندروید 11+ از IpSecTransform
+        // به IpSecManager منتقل شده‌اند. ابتدا IpSecManager را امتحان می‌کنیم، بعد IpSecTransform،
+        // و در نهایت مقدار ثابت (0 و 1) که در همه نسخه‌های API 28+ یکسان است.
+        val dirIn = resolveDirection("DIRECTION_IN", ipsecClass, transformClass, fallback = 0)
+        val dirOut = resolveDirection("DIRECTION_OUT", ipsecClass, transformClass, fallback = 1)
+        onLog("directions: IN=$dirIn OUT=$dirOut")
+
         apply.invoke(ipsec, sender, dirIn, t)
         apply.invoke(ipsec, sender, dirOut, t)
 
@@ -119,8 +125,28 @@ object DirtyFragActivator {
 
         arrayOf(encapPort, senderPort, spiId, keyHex.toString())
     } catch (e: Throwable) {
-        onLog("IpSec error: " + e.javaClass.simpleName + ": " + e.message)
+        val cause = e.cause?.let { " (cause: ${it.javaClass.simpleName}: ${it.message})" } ?: ""
+        onLog("IpSec error: " + e.javaClass.simpleName + ": " + e.message + cause)
         null
+    }
+
+    /**
+     * فیلد direction را از IpSecManager، سپس IpSecTransform می‌خواند؛
+     * اگر هیچ‌کدام نبود، مقدار ثابت برمی‌گرداند (IN=0, OUT=1 در همه نسخه‌ها).
+     */
+    private fun resolveDirection(
+        name: String,
+        ipsecClass: Class<*>,
+        transformClass: Class<*>,
+        fallback: Int
+    ): Int = try {
+        ipsecClass.getField(name).get(null) as Int
+    } catch (_: Throwable) {
+        try {
+            transformClass.getField(name).get(null) as Int
+        } catch (_: Throwable) {
+            fallback
+        }
     }
 
     private fun probeRoot(): String {
