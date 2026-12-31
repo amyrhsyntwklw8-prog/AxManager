@@ -17,15 +17,21 @@ val isReleaseBuild = gradle.startParameter.taskNames.any { it.contains("Release"
 
 android {
     namespace = "frb.axeron.manager"
-    compileSdk = 36 // همیشه مشخص باشد
+    compileSdk = 36 
 
     defaultConfig {
         applicationId = "frb.axeron.manager"
-        minSdk = 24 // حداقل اندروید برای قابلیت‌های مورد نیاز شما
+        
+        // این مقدار حتماً باید 26 یا بالاتر باشد تا با ماژول :server هماهنگ شود
+        minSdk = 26 
+        
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
-
+        
+        // ... بقیه تنظیمات
+    }
+}
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         
         // تنظیمات CMake برای کتابخانه‌های C++
