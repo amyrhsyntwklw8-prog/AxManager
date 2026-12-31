@@ -1,0 +1,8 @@
+#include <jni.h>
+#include "aim_engine.h"
+
+extern "C" JNIEXPORT jboolean JNICME_API
+Java_frb_axeron_manager_native_CodmAssist_activateAimAssist(JNIEnv* env, jobject thiz, jint pid) {
+    // این تابع از سمت اندروید صدا زده می‌شود
+    return true; 
+}
