@@ -1,37 +1,48 @@
 cmake_minimum_required(VERSION 3.22.1)
 project(ax_manager_core)
 
-include_directories(include)
-set(TURBO_DIR ${CMAKE_CURRENT_SOURCE_DIR}/ax_turbo)
+# فایل‌های هدر هم در پوشه include هستند و هم در مسیر اصلی
+include_directories(include .)
 
-add_library(emu_speed SHARED ${TURBO_DIR}/EmuTurbo.cpp)
-add_library(ram_boost SHARED ${TURBO_DIR}/RamTurbo.cpp)
-add_library(cpu_power SHARED ${TURBO_DIR}/CpuTurbo.cpp)
-add_library(io_turbo SHARED ${TURBO_DIR}/IoTurbo.cpp)
-add_library(net_turbo SHARED ${TURBO_DIR}/NetTurbo.cpp)
-add_library(gfx_turbo SHARED ${TURBO_DIR}/GfxTurbo.cpp)
-add_library(codm_assist SHARED ${TURBO_DIR}/CodmAssist.cpp)
+# تعریف ماژول‌های Turbo
+add_library(emu_speed SHARED EmuTurbo.cpp)
+add_library(ram_boost SHARED RamTurbo.cpp)
+add_library(cpu_power SHARED CpuTurbo.cpp)
+add_library(io_turbo SHARED IoTurbo.cpp)
+add_library(net_turbo SHARED NetTurbo.cpp)
+add_library(gfx_turbo SHARED GfxTurbo.cpp)
+add_library(codm_assist SHARED CodmAssist.cpp)
 
+# کتابخانه‌های سیستمی
 set(COMMON_LIBS log android dl)
 
-target_link_libraries(emu_speed ${COMMON_LIBS})
-target_link_libraries(ram_boost ${COMMON_LIBS})
-target_link_libraries(cpu_power ${COMMON_LIBS})
-target_link_libraries(io_turbo ${COMMON_LIBS})
-target_link_libraries(net_turbo ${COMMON_LIBS})
-target_link_libraries(gfx_turbo ${COMMON_LIBS})
-target_link_libraries(codm_assist ${COMMON_LIBS})
+# اعمال بهینه‌سازی -O3 برای ماژول‌های Turbo
+set(ALL_TURBO_MODULES emu_speed ram_boost cpu_power io_turbo net_turbo gfx_turbo codm_assist)
 
+foreach(module ${ALL_TURBO_MODULES})
+    target_link_libraries(${module} ${COMMON_LIBS})
+    if(ANDROID_ABI STREQUAL "arm64-v8a")
+        target_compile_options(${module} PRIVATE -O3 -ffast-math)
+    endif()
+endforeach()
+
+# ایجاد کتابخانه اصلی (Combined) شامل تمام فایل‌های موتورهای اصلی که در عکس‌ها دیدم
 add_library(ax_manager_combined SHARED 
-    src/main/cpp/aim_engine.cpp 
-    src/main/cpp/hitbox_engine.cpp
-    src/main/cpp/zoom_engine.cpp
+    aim_engine.cpp 
+    hitbox_engine.cpp
+    zoom_engine.cpp
+    AdaptiveZoomLib.cpp
+    AxDarkGov2Engine.cpp
+    axelden_engine.cpp
 )
 
+# لینک کردن کتابخانه اصلی با تمام ماژول‌ها و کتابخانه‌های سیستم
 target_link_libraries(ax_manager_combined 
-    emu_speed ram_boost cpu_power io_turbo net_turbo gfx_turbo codm_assist ${COMMON_LIBS}
+    ${ALL_TURBO_MODULES} 
+    ${COMMON_LIBS}
 )
 
+# اعمال بهینه‌سازی برای کتابخانه اصلی
 if(ANDROID_ABI STREQUAL "arm64-v8a")
     target_compile_options(ax_manager_combined PRIVATE -O3 -ffast-math)
 endif()
