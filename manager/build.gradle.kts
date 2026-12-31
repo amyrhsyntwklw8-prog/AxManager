@@ -17,12 +17,12 @@ val isReleaseBuild = gradle.startParameter.taskNames.any { it.contains("Release"
 
 android {
     namespace = "frb.axeron.manager"
-    compileSdk = 34 // همیشه مشخص باشد
+    compileSdk = 36 // همیشه مشخص باشد
 
     defaultConfig {
         applicationId = "frb.axeron.manager"
         minSdk = 24 // حداقل اندروید برای قابلیت‌های مورد نیاز شما
-        targetSdk = 34
+        targetSdk = 36
         versionCode = 1
         versionName = "1.0"
 
