@@ -36,10 +36,21 @@ android {
         }
     }
     externalNativeBuild {
-    cmake {
-        path = file("src/main/cpp/CMakeLists.txt")
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+        }
     }
-}
+
+    // Block known malformed library names if they are reintroduced.
+    packaging {
+        jniLibs.excludes += setOf(
+            "lib/arm64-v8a/libXYImageRestore.so",
+            "lib/arm64-v8a/libart_helper.so",
+            "lib/arm64-v8a/libhwui_ext.so",
+            "lib/arm64-v8a/libzn_loader.so",
+            "lib/arm64-v8a/libcodmmenu.so",
+        )
+    }
     // Release: an APK per ABI plus a universal one. Only the ABIs the server ships its binaries
     // for (server/src/main/jniLibs). Off for other builds, so Studio's run installs one APK.
     // Every APK keeps the same versionCode: the server's update check goes by it.
