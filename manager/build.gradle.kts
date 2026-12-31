@@ -19,6 +19,9 @@ android {
 
     defaultConfig {
         applicationId = "frb.axeron.manager"
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     buildTypes {
@@ -42,14 +45,17 @@ android {
     }
 
     // Block known malformed library names if they are reintroduced.
+    // libcodmmenu.so REMOVED from excludes so it is packaged into the APK.
     packaging {
-        jniLibs.excludes += setOf(
-            "lib/arm64-v8a/libXYImageRestore.so",
-            "lib/arm64-v8a/libart_helper.so",
-            "lib/arm64-v8a/libhwui_ext.so",
-            "lib/arm64-v8a/libzn_loader.so",
-            "lib/arm64-v8a/libcodmmenu.so",
-        )
+        jniLibs {
+            useLegacyPackaging = true
+            excludes += setOf(
+                "lib/arm64-v8a/libXYImageRestore.so",
+                "lib/arm64-v8a/libart_helper.so",
+                "lib/arm64-v8a/libhwui_ext.so",
+                "lib/arm64-v8a/libzn_loader.so",
+            )
+        }
     }
     // Release: an APK per ABI plus a universal one. Only the ABIs the server ships its binaries
     // for (server/src/main/jniLibs). Off for other builds, so Studio's run installs one APK.
