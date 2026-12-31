@@ -12,45 +12,29 @@ plugins {
     id("kotlin-parcelize")
 }
 
-// تشخیص اینکه آیا در حال Build نسخه Release هستیم یا خیر
-val isReleaseBuild = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+val splitAbis = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
 
 android {
     namespace = "frb.axeron.manager"
-    compileSdk = 36 
+    compileSdk = 36 // ارتقا یافته برای هماهنگی با ماژول‌ها
 
     defaultConfig {
         applicationId = "frb.axeron.manager"
-        
-        // این مقدار حتماً باید 26 یا بالاتر باشد تا با ماژول :server هماهنگ شود
-        minSdk = 26 
-        
-        targetSdk = 36
+        minSdk = 26 // اصلاح شده برای هماهنگی با ماژول :server
+        targetSdk = 36 // ارتقا یافته
         versionCode = 1
         versionName = "1.0"
         
-        // ... بقیه تنظیمات
-    }
-}
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        
-        // تنظیمات CMake برای کتابخانه‌های C++
-        externalNativeBuild {
-            cmake {
-                cppFlags("-std=c++17") // استفاده از استاندارد جدید C++
-                abiFilters("arm64-v8a", "armeabi-v7a", "x86_64")
-            }
-        }
     }
 
     buildTypes {
         debug {
             signingConfig = signingConfigs.getByName("frb-project")
-            isMinifyEnabled = false
         }
         release {
             signingConfig = signingConfigs.getByName("frb-project")
-            isMinifyEnabled = true // فعال کردن R8 برای کاهش حجم و امنیت
+            isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
@@ -62,30 +46,25 @@ android {
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
-            version = "3.22.1"
         }
     }
 
-    // مدیریت کتابخانه‌های مشکل‌ساز یا اضافی
     packaging {
-        jniLibs {
-            excludes += setOf(
-                "lib/arm64-v8a/libXYImageRestore.so",
-                "lib/arm64-v8a/libart_helper.so",
-                "lib/arm64-v8a/libhwui_ext.so",
-                "lib/arm64-v8a/libzn_loader.so",
-                "lib/arm64-v8a/libcodmmenu.so"
-            )
-        }
+        jniLibs.excludes += setOf(
+            "lib/arm64-v8a/libXYImageRestore.so",
+            "lib/arm64-v8a/libart_helper.so",
+            "lib/arm64-v8a/libhwui_ext.so",
+            "lib/arm64-v8a/libzn_loader.so",
+            "lib/arm64-v8a/libcodmmenu.so"
+        )
     }
 
-    // تفکیک APK بر اساس معماری برای کاهش حجم دانلود کاربر
     splits {
         abi {
-            isEnable = isReleaseBuild
+            isEnable = splitAbis
             reset()
-            include("arm64-v8a", "armeabi-v7a", "x86_64")
-            isUniversalApk = true // یک نسخه جامع هم ساخته شود
+            include("arm64-v8a")
+            isUniversalApk = true
         }
     }
 
@@ -97,7 +76,6 @@ android {
 
 androidComponents {
     onVariants { variant ->
-        // تولید نام فایل هوشمند: AxManager_v1_0_1_release_arm64-v8a_2312311200.apk
         val ts = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyMMddHHmm"))
         val buildTypeName = variant.buildType ?: variant.name
         
@@ -105,7 +83,7 @@ androidComponents {
             val abi = output.filters
                 .firstOrNull { it.filterType == FilterConfiguration.FilterType.ABI }
                 ?.identifier
-                ?: if (isReleaseBuild) "universal" else null
+                ?: if (splitAbis) "universal" else null
             
             val abiSuffix = abi?.let { "-$it" } ?: ""
             
@@ -118,17 +96,16 @@ androidComponents {
             }
         }
 
-        // مدیریت خودکار فایل‌های Proguard برای دیباگ کردن کدهای Obfuscated
         if (variant.isMinifyEnabled) {
             val mappingFileProvider = variant.artifacts.get(SingleArtifact.OBFUSCATION_MAPPING_FILE)
             val mainOutput = variant.outputs.firstOrNull()
-            val verName = mainOutput?.versionName?.orNull ?: "unknown"
+            val verNameProvider = mainOutput?.versionName
             val capName = variant.name.replaceFirstChar { it.uppercase() }
             
             val copyTask = tasks.register<Copy>("copy${capName}Mapping") {
                 from(mappingFileProvider)
                 into(rootProject.layout.projectDirectory.dir("out/mapping"))
-                rename { "manager-v$verName.txt" }
+                rename { "manager-v${verNameProvider?.orNull ?: "unknown"}.txt" }
             }
             
             tasks.matching { it.name == "assemble${capName}" }.configureEach {
@@ -141,6 +118,8 @@ androidComponents {
 dependencies {
     // Compose & UI
     implementation(platform(libs.compose.bom))
+    androidTestImplementation(platform(libs.compose.bom))
+    testImplementation(libs.junit)
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     implementation(libs.compose.material.icons.extended)
@@ -148,22 +127,18 @@ dependencies {
     ksp(libs.compose.destinations.ksp)
     implementation(libs.colorpicker.compose)
     implementation(libs.compose.coil)
-    implementation(libs.sdp.android)
-    implementation(libs.material)
-    implementation(libs.sheet.compose.dialogs.core)
-    implementation(libs.sheet.compose.dialogs.list)
-    implementation(libs.sheet.compose.dialogs.input)
-    implementation(libs.capsule)
 
     // AndroidX & Core
     implementation(libs.androidx.webkit)
     implementation(libs.androidx.core.ktx)
+
+    // Rikka & Compatibility
     implementation(libs.rikka.compatibility)
     implementation(libs.rikka.parcelablelist)
     implementation(libs.rikka.hidden.compat)
     compileOnly(libs.rikka.hidden.stub)
 
-    // System & Root (LibSu)
+    // System & Root
     implementation(libs.topjohnwu.libsu.core)
     implementation(libs.topjohnwu.libsu.io)
     implementation(libs.hiddenapibypass)
@@ -174,7 +149,7 @@ dependencies {
     implementation(libs.ansi.library)
     implementation(libs.ansi.library.ktx)
 
-    // Project Modules (Internal)
+    // Project Modules
     implementation(project(":server"))
     implementation(project(":aidl"))
     implementation(project(":api"))
@@ -184,4 +159,12 @@ dependencies {
     implementation(project(":server-shared"))
     implementation(project(":axsh"))
     implementation(project(":reignite"))
+
+    // UI Helpers
+    implementation(libs.sdp.android)
+    implementation(libs.material)
+    implementation(libs.sheet.compose.dialogs.core)
+    implementation(libs.sheet.compose.dialogs.list)
+    implementation(libs.sheet.compose.dialogs.input)
+    implementation(libs.capsule)
 }
