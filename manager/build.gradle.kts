@@ -1,9 +1,3 @@
-import com.android.build.api.artifact.SingleArtifact
-import com.android.build.api.variant.FilterConfiguration
-import com.android.build.api.variant.impl.VariantOutputImpl
-import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -19,6 +13,7 @@ android {
 
     defaultConfig {
         applicationId = "frb.axeron.manager"
+        // Only build the ARM64 ABI that the server ships
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -38,28 +33,30 @@ android {
             )
         }
     }
+
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
         }
     }
 
-    // Block known malformed library names if they are reintroduced.
-    // libcodmmenu.so REMOVED from excludes so it is packaged into the APK.
+    /* ---- 1️⃣  Packaging rules ------------------------------------------ */
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            // Exclude only the broken libraries
             excludes += setOf(
                 "lib/arm64-v8a/libXYImageRestore.so",
                 "lib/arm64-v8a/libart_helper.so",
                 "lib/arm64-v8a/libhwui_ext.so",
-                "lib/arm64-v8a/libzn_loader.so",
+                "lib/arm64-v8a/libzn_loader.so"
             )
+            // Keep the first copy if the same .so shows up in multiple ABIs
+            pickFirst("lib/arm64-v8a/libcodmmenu.so")
         }
     }
-    // Release: an APK per ABI plus a universal one. Only the ABIs the server ships its binaries
-    // for (server/src/main/jniLibs). Off for other builds, so Studio's run installs one APK.
-    // Every APK keeps the same versionCode: the server's update check goes by it.
+
+    /* ---- 2️⃣  ABI splits (only for Release builds) --------------------- */
     splits {
         abi {
             isEnable = splitAbis
@@ -80,12 +77,14 @@ androidComponents {
         val ts = LocalDateTime.now()
             .format(DateTimeFormatter.ofPattern("yyMMddHHmm"))
         val buildTypeName = variant.buildType ?: variant.name
+
         variant.outputs.forEach { output ->
             val abi = output.filters
                 .firstOrNull { it.filterType == FilterConfiguration.FilterType.ABI }
                 ?.identifier
                 ?: if (splitAbis) "universal" else null
             val abiSuffix = abi?.let { "-$it" } ?: ""
+
             if (output is VariantOutputImpl) {
                 val verName = output.versionName.orNull
                 val verCode = output.versionCode.orNull
@@ -103,9 +102,7 @@ androidComponents {
             val copyTask = tasks.register<Copy>("copy${capName}Mapping") {
                 from(mappingFileProvider)
                 into(rootProject.layout.projectDirectory.dir("out/mapping"))
-                rename {
-                    "manager-v${verNameProvider?.orNull}.txt"
-                }
+                rename { "manager-v${verNameProvider?.orNull}.txt" }
             }
             tasks.matching { it.name == "assemble$capName" }.configureEach {
                 finalizedBy(copyTask)
@@ -115,10 +112,10 @@ androidComponents {
 }
 
 dependencies {
-
     implementation(platform(libs.compose.bom))
     androidTestImplementation(platform(libs.compose.bom))
     testImplementation(libs.junit)
+
     implementation(libs.compose.ui.tooling.preview)
     implementation(libs.compose.material3)
     implementation(libs.compose.material.icons.extended)
@@ -149,10 +146,8 @@ dependencies {
     implementation(project(":shared"))
     implementation(project(":provider"))
     implementation(project(":server-shared"))
-    // libaxsh.so (default shell, and the binary other apps exec) plus its broker/bootstrap.
-    implementation(project(":axsh"))
-    // libaxreignite.so: the plugin igniter, run by the plugin service and the server's watchdog.
-    implementation(project(":reignite"))
+    implementation(project(":axsh"))          // libaxsh.so
+    implementation(project(":reignite"))      // libaxreignite.so
     implementation(libs.sdp.android)
     implementation(libs.material)
     implementation(libs.hiddenapibypass)
