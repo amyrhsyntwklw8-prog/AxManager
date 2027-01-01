@@ -1,5 +1,5 @@
 #include <jni.h>
-#include "hitbox_engine.h"
+#include "ax_hitbox_engine.h"
 
 // تغییر JNICME_API به JNICALL
 extern "C" JNIEXPORT void JNICALL
