@@ -1,36 +1,56 @@
 package frb.axeron.manager.injection
 
 import android.content.Context
+import android.app.ActivityManager
 import frb.axeron.manager.ShizukuHelper
 import frb.axeron.manager.native.CodmAssist
 
 class AutoInjector(private val context: Context) {
 
     private val codmAssist = CodmAssist()
+    private val targetPackage = "com.activision.callofduty.shooter"
 
-    // چک کردن اینکه آیا بازی در حال اجراست (با استفاده از ActivityManager)
-    fun isTargetGameRunning(packageName: String): Boolean {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+    /**
+     * بررسی می‌کند آیا بازی هدف در حال اجرا است یا خیر.
+     */
+    fun isTargetGameRunning(packageName: String = targetPackage): Boolean {
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val runningApps = am.runningAppProcesses
         return runningApps?.any { it.processName == packageName } ?: false
     }
 
+    /**
+     * فرآیند تزریق تمام قابلیت‌ها به حافظه بازی.
+     */
     fun injectAllFeatures() {
-        // پیدا کردن PID بازی (بسیار مهم برای نوشتن در حافظه)
-        val pid = getPidForPackage("com.activision.callofduty.shooter")
+        val pid = getPidForPackage(targetPackage)
         
         if (pid != -1) {
-            // حالا تمام قابلیت‌ها را فعال می‌کنیم
-            // توجه: آدرس‌ها را باید از فایل C++ خودت برداری
-            codmAssist.activateAimAssist(pid, 0x12345678L, 1.0f) // مثال
-            // codmAssist.activateHitbox(pid, 0x87654321L) // مثال
-            
-            println("AxManager: Successfully injected into PID $pid")
+            try {
+                // اصلاح اصلی: فراخوانی تابع فقط با PID
+                // از آنجایی که منطق آدرس‌ها در C++ است، اینجا نباید مقدار اضافه بفرستید
+                val success = codmAssist.activateAimAssist(pid)
+                
+                if (success) {
+                    // اگر قابلیت‌های دیگری هم در C++ دارید، به همین شکل فراخوانی کنید
+                    // codmAssist.activateHitbox(pid) 
+                    println("AxManager: Successfully injected features into PID $pid")
+                } else {
+                    println("AxManager: Injection failed for PID $pid (Check Shizuku permissions)")
+                }
+            } catch (e: Exception) {
+                println("AxManager: Error during injection: ${e.message}")
+            }
+        } else {
+            println("AxManager: Target game is not running.")
         }
     }
 
+    /**
+     * پیدا کردن PID از طریق نام پکیج.
+     */
     private fun getPidForPackage(packageName: String): Int {
-        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
+        val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val runningApps = am.runningAppProcesses
         val process = runningApps?.find { it.processName == packageName }
         return process?.pid ?: -1
