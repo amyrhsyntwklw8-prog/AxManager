@@ -167,4 +167,8 @@ dependencies {
     implementation(libs.sheet.compose.dialogs.list)
     implementation(libs.sheet.compose.dialogs.input)
     implementation(libs.capsule)
+
+    // --- اصلاح شده: اضافه شدن وابستگی‌های Shizuku برای رفع خطای Unresolved reference ---
+    implementation("dev.rikka.shizuku:api:13.1.0")
+    implementation("dev.rikka.shizuku:provider:13.1.0")
 }
